@@ -1,6 +1,9 @@
 // Surface textures, painted by the graphics card when the game starts: nothing to download. rg normal, b shade, a height.
 import * as THREE from 'three';
 export const LAYERS = 9;
+// two steps: first the height and shade of each layer, then the slopes from its neighbours. One step did the same work five times over and took Windows seconds to prepare
+const SLOPE = `precision highp float; precision highp sampler2D; in vec2 v; layout(location=0) out vec4 o; uniform sampler2D tH; uniform int uL; uniform float uRes;
+void main(){ float e=1./uRes; vec2 a=texture(tH,v).rg; vec2 g=clamp(vec2(texture(tH,v+vec2(e,0.)).r-texture(tH,v-vec2(e,0.)).r,texture(tH,v+vec2(0.,e)).r-texture(tH,v-vec2(0.,e)).r)*uRes*.030,-1.6,1.6); vec3 N=normalize(vec3(-g,1.)); o=vec4(N.xy*.5+.5,clamp(a.y,0.,1.),clamp(a.x*(uL==8?1.:.8),0.,1.)); }`;
 const FS = /* glsl */`precision highp float; precision highp sampler2D; in vec2 v; layout(location=0) out vec4 o; uniform sampler2D uNoise; uniform int uL; uniform float uRes;
 float n(vec2 p,int c){ return textureLod(uNoise,p,0.)[c]; }
 vec2 h2(vec2 p){ p=fract(p*vec2(.1031,.1030)); p+=dot(p,p.yx+33.33); return fract((p.xx+p.yx)*p.xy); }
@@ -28,10 +31,12 @@ vec2 H(vec2 u){ float h=0.,s=.5; // height, shade
   else { // split slate and shingles: flakes that run along u
     float a=n(u*vec2(1.,2.),0), t=fract(a*5.+n(u*vec2(2.,5.),1)*.6); h=.5*smoothstep(0.,.9,t)*.5+.3*n(u*vec2(2.,8.),3)+.3*a; s=.30+.20*t+.30*n(u*vec2(1.,7.),1)+.22*(n(u*5.,3)-.5); }
   return vec2(h,s); }
-void main(){ float e=1./uRes; vec2 a=H(v), dx=H(v+vec2(e,0.))-H(v-vec2(e,0.)), dy=H(v+vec2(0.,e))-H(v-vec2(0.,e)); vec2 g=clamp(vec2(dx.x,dy.x)*uRes*.030,-1.6,1.6); vec3 N=normalize(vec3(-g,1.)); o=vec4(N.xy*.5+.5,clamp(a.y,0.,1.),clamp(a.x*(uL==8?1.:.8),0.,1.)); }`;
+void main(){ o=vec4(H(v),0.,1.); }`;
 export async function createTextures(renderer, noise, mobile) {
   const S = mobile ? 256 : 512, rt = new THREE.WebGLArrayRenderTarget(S, S, LAYERS, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter }); const t = rt.texture; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = mobile ? 2 : 8; t.colorSpace = THREE.NoColorSpace;
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); const m = new THREE.Mesh(g, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { uNoise: { value: noise }, uL: { value: 0 }, uRes: { value: S } }, vertexShader: `precision highp float; in vec3 position; out vec2 v; void main(){ v=position.xy*.5+.5; gl_Position=vec4(position.xy,0.,1.); }`, fragmentShader: FS })); m.frustumCulled = false; const sc = new THREE.Scene(), cam = new THREE.Camera(); sc.add(m);
-  { const o = renderer.getRenderTarget(); renderer.setRenderTarget(rt, 0); const j = renderer.compileAsync(sc, cam); renderer.setRenderTarget(o); await j; }
-  const o = renderer.getRenderTarget(), ac = renderer.autoClear; renderer.autoClear = false; for (let i = 0; i < LAYERS; i++) { m.material.uniforms.uL.value = i; renderer.setRenderTarget(rt, i); renderer.render(sc, cam); } renderer.setRenderTarget(o); renderer.autoClear = ac; m.material.dispose(); g.dispose(); return t;
+  const fine = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'), rh = new THREE.WebGLRenderTarget(S, S, { depthBuffer: false, generateMipmaps: false, type: fine ? THREE.HalfFloatType : THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); const V = `precision highp float; in vec3 position; out vec2 v; void main(){ v=position.xy*.5+.5; gl_Position=vec4(position.xy,0.,1.); }`, U = { uNoise: { value: noise }, uL: { value: 0 }, uRes: { value: S }, tH: { value: rh.texture } };
+  const make = fs => { const m = new THREE.Mesh(g, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: U, vertexShader: V, fragmentShader: fs })), q = new THREE.Scene(); m.frustumCulled = false; q.add(m); return { m, q }; }, A = make(FS), B = make(SLOPE), cam = new THREE.Camera();
+  { const o = renderer.getRenderTarget(); renderer.setRenderTarget(rh); const a = renderer.compileAsync(A.q, cam); renderer.setRenderTarget(rt, 0); const b = renderer.compileAsync(B.q, cam); renderer.setRenderTarget(o); await Promise.all([a, b]); }
+  const o = renderer.getRenderTarget(), ac = renderer.autoClear; renderer.autoClear = false; for (let i = 0; i < LAYERS; i++) { U.uL.value = i; renderer.setRenderTarget(rh); renderer.render(A.q, cam); renderer.setRenderTarget(rt, i); renderer.render(B.q, cam); } renderer.setRenderTarget(o); renderer.autoClear = ac; A.m.material.dispose(); B.m.material.dispose(); rh.dispose(); g.dispose(); return t;
 }

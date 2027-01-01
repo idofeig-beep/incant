@@ -239,7 +239,7 @@ async function warm(pairs) {
 }
 const frameGap = () => new Promise(r => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); setTimeout(r, 0); }); });
 // lets a frame through now and then. The slower the computer draws, the more gets done in between, so waiting for pictures never takes the larger part
-let airAt = 0, air = 14; const breathe = async () => { const n = performance.now(); if (n - airAt < air) return; await frameGap(); const e = performance.now(); air = Math.max(14, Math.min(1500, (e - n) * 2.5)); airAt = e; };
+let airAt = 0, air = 0; const breathe = async () => { const n = performance.now(); if (n - airAt < air) return; await frameGap(); const e = performance.now(); air = e - n > 45 ? Math.min(1500, (e - n) * 2.5) : 0; airAt = e; };
 // The same, a few at a time, so the menu keeps moving while the rest gets ready
 async function warmSlow(pairs, from, to) {
   const all = []; for (const [sc, c] of pairs) { const seen = new Set(); sc.traverse(o => { if (!o.material) return; const k = [o.material].flat().map(m => m.uuid).join() + (o.isSkinnedMesh ? 's' : '') + (o.isInstancedMesh ? 'i' : ''); if (!seen.has(k)) { seen.add(k); all.push([o, c, sc]); } }); }
