@@ -33,12 +33,12 @@ vec4 terrain(vec2 p){ return textureLod(uHeight,p/1024.+.5+.5/${hres}.,0.); }
 float cloudShade(vec2 p){ float n=textureLod(uNoise,(p-WIND*uTime*5.)/520.,0.).r; return mix(.34,1.,smoothstep(.36,.56,n)); }
 // sun on a point of the map. hard: one look, for blades and leaves. soft: four, each already smoothed by the card
 vec3 shadowAt(vec3 wp){ return (uShM*vec4(wp,1.)).xyz; }
-float sunHard(vec3 wp){ if(uShP.x<=0.) return 1.; vec3 q=shadowAt(wp); vec2 e=min(q.xy,1.-q.xy); if(min(e.x,e.y)<=.001||q.z>=1.) return 1.; return mix(1.,textureLod(uShadow,q,0.),uShP.x); }
+float sunHard(vec3 wp){ if(uShP.x<=0.) return 1.; vec3 q=shadowAt(wp); vec2 e=min(q.xy,1.-q.xy); if(min(e.x,e.y)<=.001||q.z>=1.) return 1.; return mix(1.,texture(uShadow,q),uShP.x); }
 float sunSoft(vec3 wp){ if(uShP.x<=0.) return 1.; vec3 q=shadowAt(wp); vec2 e=min(q.xy,1.-q.xy); if(min(e.x,e.y)<=.001||q.z>=1.) return 1.; vec2 t=uShP.yz;
 #ifdef LITE
-  return mix(1.,textureLod(uShadow,q,0.),uShP.x);
+  return mix(1.,texture(uShadow,q),uShP.x);
 #else
-  float s=textureLod(uShadow,q+vec3(-.9*t.x,.4*t.y,0.),0.)+textureLod(uShadow,q+vec3(.4*t.x,.9*t.y,0.),0.)+textureLod(uShadow,q+vec3(.9*t.x,-.4*t.y,0.),0.)+textureLod(uShadow,q+vec3(-.4*t.x,-.9*t.y,0.),0.); return mix(1.,s*.25,uShP.x);
+  float s=texture(uShadow,q+vec3(-.9*t.x,.4*t.y,0.))+texture(uShadow,q+vec3(.4*t.x,.9*t.y,0.))+texture(uShadow,q+vec3(.9*t.x,-.4*t.y,0.))+texture(uShadow,q+vec3(-.4*t.x,-.9*t.y,0.)); return mix(1.,s*.25,uShP.x);
 #endif
 }
 vec4 groundAt(vec2 p){ vec2 u=p/344.+.5; return all(greaterThan(u,vec2(.002)))&&all(lessThan(u,vec2(.998)))?textureLod(uGround,u,0.):vec4(1.,.5,.5,0.); }
