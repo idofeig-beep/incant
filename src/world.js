@@ -3,6 +3,8 @@ import { common, FOG, SKY_K, SKY_V, SUN_AZ, SKY_SUN_U } from './world_glsl.js';
 import { createGrass } from './world_grass.js';
 import { createSim } from './world_sim.js';
 import { createCycle } from './world_cycle.js';
+import { WL } from './map_land.js';
+import { loadMap } from './map_load.js';
 
 const SIZE = 1024, GLSL3 = THREE.GLSL3, rad = Math.PI / 180;
 const fs3 = new THREE.BufferGeometry(); fs3.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
@@ -27,25 +29,6 @@ function makeNoise(mobile) { // tileable, 4 independent channels, mean .5
     let s2 = 0; for (let i = 0; i < f.length; i++) s2 += f[i] * f[i]; const k = .19 * 255 / Math.sqrt(s2 / f.length); for (let i = 0; i < f.length; i++) { const v = f[i] * k + 127.5; out[i * 4 + c] = v < 0 ? 0 : v > 255 ? 255 : v; } }
   const t = new THREE.DataTexture(out, N, N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = mobile ? 2 : 4; t.needsUpdate = true; return t;
 }
-// ---- heights ---------------------------------------------------------------
-// The land is smooth, so it is worked out every 4 m and filled in with a cubic curve.
-function makeHeights(RES) {
-  const g = [lattice(64, 5), lattice(64, 77), lattice(64, 303)], G = 4, M = SIZE / G + 3, A = new Float32Array(M * M), F = RES / (SIZE / G);
-  const sx = Math.sin(SUN_AZ * rad), sz = -Math.cos(SUN_AZ * rad);
-  const at = (x, z) => { const r = Math.sqrt(x * x + z * z);
-    let h = perlin(g[0], 64, x / 150 + 20.52, z / 150 + 53.32) * 15 + perlin(g[1], 64, x / 62 + 23.31, z / 62 + 41.49) * 4.6 + perlin(g[2], 64, x / 27, z / 27) * .75;
-    const s = Math.max(0, Math.min(1, (r - 170) / 300)); if (s > 0) { const along = (x * sx + z * sz) / Math.max(r, 1); h += s * s * (3 - 2 * s) * (30 - 22 * Math.max(0, along) + perlin(g[0], 64, x / 210 + 31, z / 210 + 17) * 46); } // the land opens up towards the sun and rises to the sides
-    return h + Math.exp(-r * r / 1800) * 1.2; }; // start on a gentle rise
-  const o = at(0, 0); for (let j = 0, k = 0; j < M; j++) for (let i = 0; i < M; i++) A[k++] = at((i - 1) * G - SIZE / 2, (j - 1) * G - SIZE / 2) - o;
-  const W = []; for (let p = 0; p < F; p++) { const t = p / F, t2 = t * t, t3 = t2 * t; W.push([(-t3 + 2 * t2 - t) / 2, (3 * t3 - 5 * t2 + 2) / 2, (-3 * t3 + 4 * t2 + t) / 2, (t3 - t2) / 2]); }
-  const B = new Float32Array(M * RES), H = new Float32Array(RES * RES);
-  for (let j = 0; j < M; j++) for (let i = 0; i < RES; i++) { const c = (i / F | 0) + j * M, w = W[i % F]; B[j * RES + i] = A[c] * w[0] + A[c + 1] * w[1] + A[c + 2] * w[2] + (c + 3 < A.length ? A[c + 3] : A[c + 2]) * w[3]; }
-  for (let j = 0; j < RES; j++) { const c = (j / F | 0) * RES, w = W[j % F], w0 = w[0], w1 = w[1], w2 = w[2], w3 = w[3], e = Math.min(c + 3 * RES, (M - 1) * RES), q = j * RES; for (let i = 0; i < RES; i++) H[q + i] = B[c + i] * w0 + B[c + RES + i] * w1 + B[c + 2 * RES + i] * w2 + B[e + i] * w3; }
-  return H;
-}
-// half floats: they filter and work everywhere, phones included
-const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
-function half(v) { f32[0] = v; const b = u32[0], e = (b >>> 23 & 255) - 112; return e <= 0 ? 0 : (b >>> 16 & 32768) | e << 10 | (b >>> 13 & 1023); }
 // decoded off the main thread where the browser can
 const loadImage = async (url) => { try { const b = await (await fetch(url)).blob(), m = await createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), t = new THREE.Texture(m); t.flipY = false; t.needsUpdate = true; return t; } catch { const t = await new THREE.TextureLoader().loadAsync(url); t.flipY = false; t.needsUpdate = true; return t; } };
 
@@ -53,25 +36,29 @@ export async function createWorld({ renderer, camera, quality = 2, mobile = fals
   renderer.extensions.get('EXT_color_buffer_float'); renderer.extensions.get('EXT_color_buffer_half_float');
   const scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = true;
   const base = new URL('../assets/world/', import.meta.url).href, small = mobile || renderer.capabilities.maxTextureSize < 8192, skyFile = loadImage(base + (small ? 'sky_m.jpg' : 'sky.jpg')), envFile = fetch(base + 'env.bin').then(r => r.arrayBuffer());
-  const t0 = performance.now(), RES = mobile ? 512 : 1024, TX = SIZE / RES, COMMON = common({ hres: RES, lite: mobile });
-  const noise = makeNoise(mobile), H = makeHeights(RES), hd = new Uint16Array(RES * RES * 4), sc = .5 / TX;
-  for (let j = 0, k = 0; j < RES; j++) { const up = j > 0 ? -RES : 0, dn = j < RES - 1 ? RES : 0; for (let i = 0; i < RES; i++, k++) { hd[k * 4] = half(H[k]); hd[k * 4 + 1] = half((H[i < RES - 1 ? k + 1 : k] - H[i > 0 ? k - 1 : k]) * sc); hd[k * 4 + 2] = half((H[k + dn] - H[k + up]) * sc); } }
-  const ht = new THREE.DataTexture(hd, RES, RES, THREE.RGBAFormat, THREE.HalfFloatType); ht.minFilter = ht.magFilter = THREE.LinearFilter; ht.needsUpdate = true;
+  const baked = await loadMap(); // the land, the buildings and everything on them, made ahead of time (tools/map/bake.mjs)
+  const t0 = performance.now(), RES = 1024, TX = SIZE / RES, COMMON = common({ hres: RES, lite: mobile });
+  const noise = makeNoise(mobile), H = baked.a.H;
   const lim = RES - 1.001, height = (x, z) => { let u = (x + SIZE / 2) / TX, v = (z + SIZE / 2) / TX; u = u < 0 ? 0 : u > lim ? lim : u; v = v < 0 ? 0 : v > lim ? lim : v; const i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * RES + i; return (H[k] * (1 - a) + H[k + 1] * a) * (1 - b) + (H[k + RES] * (1 - a) + H[k + RES + 1] * a) * b; };
+  const mapDef = baked.def;
+  const ht = new THREE.DataTexture(baked.a.hTex, RES, RES, THREE.RGBAFormat, THREE.HalfFloatType); ht.minFilter = ht.magFilter = THREE.LinearFilter; ht.needsUpdate = true;
 
   const el = 11.5 * rad, sunDir = new THREE.Vector3(Math.sin(SUN_AZ * rad) * Math.cos(el), Math.sin(el), -Math.cos(SUN_AZ * rad) * Math.cos(el));
   const sunColor = new THREE.Color(4.5, 3.05, 1.50);
   const V4 = (n) => Array.from({ length: n }, () => new THREE.Vector4());
   const lights = Array.from({ length: 4 }, () => ({ pos: new THREE.Vector3(), color: new THREE.Color(0, 0, 0), radius: 12 }));
-  const shared = { uTime: { value: 0 }, uFlash: { value: 0 }, uCam: { value: new THREE.Vector3() }, uSunDir: { value: sunDir }, uSunCol: { value: sunColor }, uAmb: { value: new THREE.Color(.54, .62, .76) }, uHeight: { value: ht }, uNoise: { value: noise }, uSimA: { value: null }, uSimB: { value: null }, uWin: { value: new THREE.Vector4(0, 0, 1 / (mobile ? 40 : 80), mobile ? 40 : 80) }, uLPos: { value: V4(4) }, uLCol: { value: lights.map(l => l.color) }, uShock: { value: V4(3) }, uNight: { value: 0 }, uHaze: { value: [new THREE.Vector4(.44, .50, .62, 1), new THREE.Vector4(.30, .27, .20, 0), new THREE.Vector4(1.15, .62, .20, 0), new THREE.Vector4(2.3, .95, .15, 0)] } };
+  // without a map there are no shadows, but the card still wants to see a picture of the right kind
+  const noShadow = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType); noShadow.compareFunction = THREE.LessEqualCompare; noShadow.needsUpdate = true;
+  const shared = { uTime: { value: 0 }, uFlash: { value: 0 }, uCam: { value: new THREE.Vector3() }, uSunDir: { value: sunDir }, uSunCol: { value: sunColor }, uAmb: { value: new THREE.Color(.54, .62, .76) }, uHeight: { value: ht }, uNoise: { value: noise }, uSimA: { value: null }, uSimB: { value: null }, uWin: { value: new THREE.Vector4(0, 0, 1 / (mobile ? 40 : 80), mobile ? 40 : 80) }, uLPos: { value: V4(4) }, uLCol: { value: lights.map(l => l.color) }, uShock: { value: V4(3) }, uShadow: { value: noShadow }, uShM: { value: new THREE.Matrix4() }, uShP: { value: new THREE.Vector4(0, 0, 0, 0) }, uGround: { value: null }, uLampT: { value: null }, uLampD: { value: null }, uLampK: { value: new THREE.Vector4(0, 0, 0, 0) }, uNight: { value: 0 }, uHaze: { value: [new THREE.Vector4(.44, .50, .62, 1), new THREE.Vector4(.30, .27, .20, 0), new THREE.Vector4(1.15, .62, .20, 0), new THREE.Vector4(2.3, .95, .15, 0)] } };
+  { const g = new THREE.DataTexture(baked.a.ground, 512, 512, THREE.RGBAFormat); g.minFilter = g.magFilter = THREE.LinearFilter; g.needsUpdate = true; shared.uGround.value = g; }
   const setupMs = performance.now() - t0;
   const sim = createSim({ renderer, noise, shared, mobile });
   const grass = createGrass({ scene, shared, height, quality, C: COMMON, mobile });
 
-  // ---- ground: chunked, culled by three --------------------------------------
+  // ---- ground --------------------------------------
   const ground = new THREE.RawShaderMaterial({ glslVersion: GLSL3, uniforms: { ...shared }, vertexShader: `${COMMON}
     uniform mat4 viewMatrix,projectionMatrix; in vec3 position; out vec3 vP; out vec3 vN;
-    void main(){ vec2 p=position.xz; vec4 t=terrain(p); vP=vec3(p.x,t.x-.05+position.y,p.y); vN=vec3(-t.y,1.,-t.z); gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
+    void main(){ vec2 p=position.xz; vec4 t=terrain(p); vP=vec3(p.x,t.x-.015+position.y,p.y); vN=vec3(-t.y,1.,-t.z); gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
     fragmentShader: `${COMMON} in vec3 vP; in vec3 vN; layout(location=0) out vec4 o;
     void main(){ vec2 p=vP.xz; vec3 N=normalize(vN); vec3 V=vP-uCam; float d=length(V); V/=d;
       vec4 n1=texture(uNoise,p/74.), n2=texture(uNoise,p/19.);
@@ -82,22 +69,20 @@ export async function createWorld({ renderer, camera, quality = 2, mobile = fals
 #endif
       // mip-mapped versions of the wind and cloud fields: at a grazing angle the raw ones sparkle
       vec2 gq=p-WIND*uTime*8.5; float gust=smoothstep(.40,.72,texture(uNoise,vec2(dot(gq,WIND)*1.7,dot(gq,vec2(-WIND.y,WIND.x))*.75)/105.).g), sh=mix(.34,1.,smoothstep(.36,.56,texture(uNoise,(p-WIND*uTime*5.)/520.).r));
-      vec3 near=patchColor(n1.r,n2.r)*vec3(.34,.40,.34)*(.6+.7*tuft)*NEAR, alb=mix(near,canopy(n1,n2,texture(uNoise,p/330.).r,vf,tex,gust),far); float burn=0.,heat=0.;
-      vec2 u=(p-uWin.xy)*uWin.z; if(all(greaterThan(u,vec2(.01)))&&all(lessThan(u,vec2(.99)))){ vec4 b=texture(uSimB,u); burn=b.x; heat=b.y; alb=mix(alb,alb*.8+vec3(.01,.008,.003),b.z*.5); }
+      vec3 near=patchColor(n1.r,n2.r)*vec3(.34,.40,.34)*(.6+.7*tuft)*NEAR, alb=mix(near,canopy(n1,n2,texture(uNoise,p/330.).r,vf,tex,gust),far); float soil=clamp(texture(uHeight,p/1024.+.5+.5/${RES}.).w,0.,1.), frost=0.; float dep=${WL.toFixed(2)}-vP.y; vec2 sdir=normalize(uSunDir.xz+1e-4); vec4 gr=groundAt(p); if(soil>.02){ // trodden earth: packed dust, pebbles that catch the light, damp towards the water
+        float big=texture(uNoise,p/5.3+.2).r, mid=texture(uNoise,p*mat2(.8,.6,-.6,.8)/2.1).b, fa=exp(-d*.045), g1=texture(uNoise,p/.83).a, g2=texture(uNoise,(p+sdir*.022)/.83).a, p1=texture(uNoise,p/.31+.4).g, p2=texture(uNoise,(p+sdir*.012)/.31+.4).g, stone=smoothstep(.66,.72,p1)*fa;
+        vec3 dirt=mix(vec3(.105,.074,.042),vec3(.205,.160,.098),smoothstep(.30,.72,big*.55+mid*.45)); dirt*=(.80+.40*g1)*(1.+clamp((g2-g1)*3.2,-.35,.4)*fa); dirt=mix(dirt,vec3(.27,.245,.20)*(.55+.9*p1)*(1.+clamp((p2-p1)*3.,-.4,.5)),stone*.7);
+        float shore=smoothstep(-.62,-.05,dep); dirt=mix(dirt,vec3(.245,.205,.130)*(.78+.44*g1),shore*.8); dirt*=mix(1.,.52,smoothstep(-.16,.02,dep)); dirt=mix(dirt,vec3(.060,.066,.038)*(.7+.6*g1),smoothstep(.15,.95,dep)); dirt=mix(dirt,dot(dirt,vec3(.3,.6,.1))*vec3(.74,1.,1.22),uNight*.6); alb=mix(alb,dirt,smoothstep(.22,.62,soil+(tuft-.5)*.34)); }
+      float burn=0.,heat=0.;
+      vec2 u=(p-uWin.xy)*uWin.z; if(all(greaterThan(u,vec2(.01)))&&all(lessThan(u,vec2(.99)))){ vec4 b=texture(uSimB,u); burn=b.x; heat=max(b.y,0.); frost=max(-b.y,0.); alb=mix(alb,alb*.8+vec3(.01,.008,.003),max(b.z,0.)*.5); alb=mix(alb,vec3(.40,.48,.56)*(.7+.5*tuft),frost*.8); }
       alb=mix(alb,vec3(.013,.0105,.009)*(.4+tuft),smoothstep(.05,.75,burn+(tuft-.5)*.5*step(.01,burn))*.97);
-      float nl=max(dot(N,uSunDir)*.62+.38,0.), back=pow(max(dot(V,uSunDir),0.),5.);
-      vec3 c=alb*(uAmb*(.55+.45*N.y)*mix(.7,.86,far)+uSunCol*sh*nl*.62)+alb*vec3(1.15,1.12,.55)*uSunCol*sh*(back*1.0+.10)*far*(1.-burn);
-      c+=alb*spellLight(vP,N)*2.6+alb*uFlash*vec3(3.2,3.9,5.6);
+      float sun=sunSoft(vP+N*.06), bare_=smoothstep(.22,.62,soil); sh*=sun; if(dep>0.){ float ca=1.-abs(texture(uNoise,p/1.7+uTime*.021).r-texture(uNoise,p/1.9-uTime*.017+.4).r)*9.; sh*=1.+max(ca,0.)*1.5*smoothstep(0.,.25,dep)*exp(-dep*.5); } float nl=mix(max(dot(N,uSunDir)*.62+.38,0.),max(dot(N,uSunDir),0.)*1.15+.10,bare_), back=pow(max(dot(V,uSunDir),0.),5.);
+      float gao=mix(1.,gr.x,mix(.75,1.,bare_)); vec3 c=alb*(uSunCol*.05*gao+uAmb*gao*(.55+.45*N.y)*mix(.7,.86,far)+uSunCol*sh*nl*.62)+alb*vec3(1.15,1.12,.55)*uSunCol*sh*(back*1.0+.10)*far*(1.-burn)*(1.-bare_);
+      c+=alb*(spellLight(vP,N)*2.6+lampLight(vP,N,.2)*1.3+uFlash*vec3(3.2,3.9,5.6)*gao);
       if(burn>.02||heat>.01){ vec2 pr=mat2(.77,.64,-.64,.77)*p; float e1=texture(uNoise,pr/1.63).a, e2=texture(uNoise,pr/.47+.3).g, e3=texture(uNoise,pr/5.9).b; c+=uAmb*burn*.045*smoothstep(.50,.78,e2)*smoothstep(.40,.62,e3); float vein=smoothstep(.10,.0,abs(e1-.5)-.03*e2)*smoothstep(.38,.64,e3*.6+e2*.4); c+=mix(vec3(1.5,.13,.006),vec3(8.5,2.,.16),vein*vein)*(vein*.95+.05)*heat*smoothstep(.2,.7,burn); }
       o=vec4(applyFog(c,vP),1.); }` });
-  const C = 8, S = 128, cells = mobile ? 24 : 32;
-  for (let a = 0; a < C; a++) for (let b = 0; b < C; b++) {
-    const P = [], I = [], x0 = a * S - 512, z0 = b * S - 512; let lo = 1e9, hi = -1e9;
-    for (let j = 0; j <= cells; j++) for (let i = 0; i <= cells; i++) { const x = x0 + i * S / cells, z = z0 + j * S / cells; P.push(x, 0, z); const h = height(x, z); lo = Math.min(lo, h); hi = Math.max(hi, h); }
-    for (let j = 0; j < cells; j++) for (let i = 0; i < cells; i++) { const k = j * (cells + 1) + i; I.push(k, k + cells + 1, k + 1, k + 1, k + cells + 1, k + cells + 2); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x0 + S / 2, (lo + hi) / 2, z0 + S / 2), Math.hypot(S * .71, (hi - lo) / 2 + 2));
-    const m = new THREE.Mesh(g, ground); m.renderOrder = 10; m.matrixAutoUpdate = false; scene.add(m);
-  }
+  // one mesh, fine where the land bends and coarse where it is flat, without cracks
+  { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(baked.a.gP, 3)); g.setIndex(new THREE.BufferAttribute(baked.a.gI, 1)); const m = new THREE.Mesh(g, ground); m.renderOrder = 10; m.matrixAutoUpdate = false; m.frustumCulled = false; scene.add(m); }
   // ---- far ridges: one ring mesh, several layers fading into the haze ----------
   { const P = [], K = [], I = [], seg = 420, L = [[560, 20, 26, 9], [900, 46, 34, 7], [1600, 74, 90, 6], [2600, 130, 190, 5], [4200, 190, 400, 4]]; const gs = [];
     L.forEach(([R, b, amp, f], li) => { const rows = 6, seg = li < 2 ? 300 : mobile ? 600 : 1300; const o = P.length / 3; for (let i = 0; i <= seg; i++) { const a = i / seg * 6.28318, s = Math.sin(a), c = -Math.cos(a); let d = ((a / rad - SUN_AZ + 540) % 360) - 180; const open = .30 + .70 * Math.min(1, Math.abs(d) / 75); // keep the sun's gap low
@@ -154,13 +139,13 @@ export async function createWorld({ renderer, camera, quality = 2, mobile = fals
       vec3 c=uCam-B*.5; c.y=uCam.y-1.8; vec3 q=mod(p-c,B)+c; float d=length(q-uCam); vec3 V=(q-uCam)/d; float back=pow(max(dot(V,uSunDir),0.),3.);
       float big=step(.86,position.w); float s=mix(.007,.022,big); gl_Position=projectionMatrix*viewMatrix*vec4(q,1.); gl_PointSize=clamp(s*uPx/gl_Position.w,1.6,26.);
       float edge=smoothstep(.5,1.4,d)*(1.-smoothstep(9.,13.,d)); vec3 col=(uSunCol*(.10+back*1.5)+uAmb*.25+spellLight(q,-V)*.6)*cloudShade(q.xz); vK=vec4(col,mix(.55,.8,big))*edge; vT=big;
-      if(uNight>.35&&position.w<.52){ float ph=uTime*(.55+position.w*2.)+position.x*60.; float on=smoothstep(.0,.65,sin(ph)*.5+.5*sin(ph*.37+position.z*30.))*smoothstep(.35,.8,uNight); vec3 fq=q; fq.y=mix(q.y,terrain(q.xz).x+.25+1.1*fract(position.y*7.),.75); gl_Position=projectionMatrix*viewMatrix*vec4(fq,1.); gl_PointSize=clamp(.085*uPx/gl_Position.w,2.5,46.); vK=vec4(vec3(1.5,1.9,.35)*on*edge*2.2,0.); vT=-1.; } }`,
+      if(uNight>.35&&position.w<.52){ float ph=uTime*(.55+position.w*2.)+position.x*60.; float on=smoothstep(.0,.65,sin(ph)*.5+.5*sin(ph*.37+position.z*30.))*smoothstep(.35,.8,uNight); vec3 fq=q; fq.y=mix(q.y,terrain(q.xz).x+.25+1.1*fract(position.y*7.),.75); gl_Position=projectionMatrix*viewMatrix*vec4(fq,1.); gl_PointSize=clamp(.085*uPx/gl_Position.w,2.5,46.); vK=vec4(vec3(1.5,1.9,.35)*on*edge*2.2*step(groundAt(fq.xz).w,.05)*smoothstep(.25,.6,groundAt(fq.xz).x),0.); vT=-1.; } }`,
     fragmentShader: `precision highp float; in vec4 vK; in float vT; layout(location=0) out vec4 o; void main(){ vec2 q=gl_PointCoord*2.-1.; float r=dot(q,q); if(r>1.) discard; if(vT<-.5){ float core=exp(-r*40.)*1.6+exp(-r*5.)*.16*(1.-r); o=vec4(vK.rgb*core,0.); return; } float a=atan(q.y,q.x); float f=mix(exp(-r*3.5),exp(-r*16.)+.34*(1.-r)*(.5+.5*cos(a*9.)),vT); o=vec4(vK.rgb*f*vK.a,vK.a*f*.35); }` }));
   motes.renderOrder = 30; motes.frustumCulled = false; scene.add(motes);
 
-  const skies = [skyTex], golden = sunDir.clone(); let wanted = null, ready = false, asked = 0;
+  const heals = V4(4); let healN = 0; const skies = [skyTex], golden = sunDir.clone(); let wanted = null, ready = false, asked = 0;
   const world = {
-    scene, height, sunDir, sunColor, envMap, lights, flash: 0, fogGLSL: FOG, shared, stats: grass.stats, setupMs, simRadius: mobile ? 20 : 40,
+    scene, height, sunDir, sunColor, envMap, lights, flash: 0, fogGLSL: FOG, shared, stats: grass.stats, setupMs, mapDef, baked, skyU, common: COMMON, waterLevel: WL, simRadius: mobile ? 20 : 40,
     fogUniforms: { uSunDir: shared.uSunDir, uCam: shared.uCam, uHaze: shared.uHaze },
     timeOfDay: .65, night: 0, envTint: new THREE.Color(1, 1, 1), envIntensity: 1, cycling: false,
     // switches the day and night cycle; the extra skies are fetched, decoded and uploaded before it starts
@@ -172,10 +157,13 @@ export async function createWorld({ renderer, camera, quality = 2, mobile = fals
     impulse({ x, z, radius = 3, strength = 1, dx = 0, dz = 0 }) { if (radius >= 3) { sim.shock(x, z, strength); sim.push(x, z, radius * .8, strength * 14, dx, dz, Math.max(0, Math.min(1, strength - 1))); } else sim.push(x, z, radius, strength * 6, dx, dz, 0); },
     walkers: sim.walkers,
     wake(w) { sim.wake(w.x, w.z, w.height, w.dx, w.dz, w.radius, w.strength); },
+    frost({ x, z, radius = 3 }) { sim.burn(x, z, radius, -2, 0); },
+    heal({ x, z, radius = 4 }) { heals[healN++ % 4].set(x, z, radius, 1.4); },
     burn({ x, z, radius = 2, amount = 1, heat = 1 }) { sim.burn(x, z, radius, amount, heat); },
     update(dt, time, pos, vel, onGround = true) {
       if (world.cycling) cycle.apply(world.timeOfDay, skies);
       shared.uTime.value = time; shared.uFlash.value = world.flash; for (let i = 0; i < 4; i++) { const l = lights[i], c = l.color; shared.uLPos.value[i].set(l.pos.x, l.pos.y, l.pos.z, c.r + c.g + c.b > .001 ? l.radius : 0); }
+      for (const q of heals) if (q.w > 0) { q.w -= dt; sim.burn(q.x, q.y, q.z, -Math.min(1, dt * 1.1), Math.min(1, 1.2 - q.w * .7)); }
       sim.step(dt, pos, vel, onGround);
       camera.updateMatrixWorld(); const e = camera.matrixWorld.elements; shared.uCam.value.set(e[12], e[13], e[14]); inv.copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
       renderer.getDrawingBufferSize(tmp2); motes.material.uniforms.uPx.value = tmp2.y * camera.projectionMatrix.elements[5] * .5; grass.update(camera);

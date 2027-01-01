@@ -14,6 +14,9 @@ export function createAudio() {
   const len = ctx.sampleRate * 2.6 | 0, ir = ctx.createBuffer(2, len, ctx.sampleRate);
   for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { const t = i / len; lp += ((Math.random() * 2 - 1) - lp) * (.5 * (1 - t) ** 2 + .03); d[i] = lp * (1 - t) ** 3 * (i < 2600 ? i / 2600 : 1); } }
   air.buffer = ir; airIn.gain.value = .5; airIn.connect(air).connect(bed);
+  // rooms: a second, denser tail for halls, towers and houses. hallBed follows where you stand, each voice adds its own share
+  const hall = ctx.createConvolver(), hallIn = ctx.createGain(), hallBed = ctx.createGain(), hl = ctx.sampleRate * 1.7 | 0, hr = ctx.createBuffer(2, hl, ctx.sampleRate); for (let c = 0; c < 2; c++) { const d = hr.getChannelData(c); let lp = 0; for (let i = 0; i < hl; i++) { const t = i / hl, early = i === 743 || i === 1327 || i === 1931 || i === 2677 || i === 3571 ? 3 : 0; lp += ((Math.random() * 2 - 1) - lp) * (.62 * (1 - t) ** 1.4 + .05); d[i] = (lp + early) * (1 - t) ** 3.4 * (i < 500 ? i / 500 : 1); } }
+  hall.buffer = hr; hallIn.gain.value = .85; hallBed.gain.value = 0; hallIn.connect(hall).connect(master); bed.connect(hallBed).connect(hallIn);
   const voices = ctx.createGain(); const vlim = ctx.createDynamicsCompressor(); vlim.threshold.value = -8; vlim.ratio.value = 14; vlim.attack.value = .004; vlim.release.value = .15; voices.gain.value = 1.25; voices.connect(vlim).connect(ctx.destination);   // boosted voices get loud, not broken
   const buf = {}, a = { ctx, ready: false, volume: .9 };
   const fetchAll = (list, onP) => { let n = 0; return Promise.all(list.map(async f => { try { const r = await fetch(new URL(`../assets/sfx/${f}.mp3`, import.meta.url)), b = await ctx.decodeAudioData(await r.arrayBuffer()); buf[f] = LOOPS[f] ? seamless(b, LOOPS[f]) : b; } catch (e) { console.warn('sound', f, e.message); } onP?.(++n / list.length); })); };
@@ -29,7 +32,7 @@ export function createAudio() {
   a.play = (name, { gain = 1, rate = 1, vary = .05, pos = null, ref = 6, wet = 0, when = 0, low = 0 } = {}) => {
     const b = buf[name] || buf[pick(name)]; if (!b) return null;
     const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; s.playbackRate.value = rnd(rate, vary); g.gain.value = rnd(gain, .06);
-    let n = s, delay = when;
+    let n = s, delay = when; if (pos && a.block) { const k = a.block(pos); if (k > .05) { low = Math.min(low || 20000, 9000 * (1 - k) ** 1.6 + 420); g.gain.value *= 1 - .45 * k; } }
     if (low) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = low; n.connect(f); n = f; }
     n.connect(g); let out = g;
     if (pos) { const p = panner(pos, ref); g.connect(p); out = p; const L = a.ear; delay += Math.hypot(pos.x - L.x, pos.y - L.y, pos.z - L.z) / 343; }
@@ -45,11 +48,11 @@ export function createAudio() {
     return { set(v, t = .08) { g.gain.setTargetAtTime(v, ctx.currentTime, t); }, tone(hz, t = .2) { f.frequency.setTargetAtTime(hz, ctx.currentTime, t); }, rate(r, t = .1) { s.playbackRate.setTargetAtTime(r, ctx.currentTime, t); },
       move(q) { p.positionX.value = q.x; p.positionY.value = q.y; p.positionZ.value = q.z; }, stop(t = .1) { g.gain.setTargetAtTime(0, ctx.currentTime, t); s.stop(ctx.currentTime + t * 6); } };
   };
-  // Proximity voice: direction from a panner, loudness from distance, silent past 48 m, duller as it gets far.
+  // Proximity voice: direction from a panner, loudness from distance, silent past 110 m, about the width of the field, duller as it gets far.
   a.voice = stream => {
     const el = new Audio(); el.muted = true; el.srcObject = stream; el.play().catch(() => {});   // Chrome only decodes a remote voice that is also attached to an element
-    const s = ctx.createMediaStreamSource(stream), f = ctx.createBiquadFilter(), g = ctx.createGain(), p = panner({ x: 0, y: 0, z: 0 }, 1), an = ctx.createAnalyser(), d = new Float32Array(256); p.rolloffFactor = 0; f.type = 'lowpass'; f.frequency.value = 9000; g.gain.value = 0; an.fftSize = 256; s.connect(an); s.connect(f).connect(g).connect(p).connect(voices); const w = ctx.createGain(); w.gain.value = .12; g.connect(w).connect(airIn);
-    return { level: 0, update(pos, muted, vol = 1) { const D = Math.hypot(pos.x - a.ear.x, pos.y - a.ear.y, pos.z - a.ear.z), v = muted ? 0 : Math.max(0, 1 - D / 48) ** 1.6 * 1.5 * vol / (1 + Math.max(0, D - 3) * .06); g.gain.setTargetAtTime(v, ctx.currentTime, .06); f.frequency.setTargetAtTime(9000 - Math.min(1, D / 48) * 7200, ctx.currentTime, .1); p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; an.getFloatTimeDomainData(d); let q = 0; for (let i = 0; i < 256; i += 2) q += d[i] * d[i]; const l = Math.min(1, Math.sqrt(q / 128) * 8); this.level += (l - this.level) * (l > this.level ? .5 : .12); }, stop() { try { s.disconnect(); g.disconnect(); p.disconnect(); w.disconnect(); } catch { } el.srcObject = null; } };
+    const s = ctx.createMediaStreamSource(stream), f = ctx.createBiquadFilter(), g = ctx.createGain(), p = panner({ x: 0, y: 0, z: 0 }, 1), an = ctx.createAnalyser(), d = new Float32Array(256); p.rolloffFactor = 0; f.type = 'lowpass'; f.frequency.value = 9000; g.gain.value = 0; an.fftSize = 256; s.connect(an); s.connect(f).connect(g).connect(p).connect(voices); const w = ctx.createGain(); w.gain.value = .12; g.connect(w).connect(airIn); const hs = ctx.createGain(); hs.gain.value = 0; g.connect(hs).connect(hallIn);
+    return { level: 0, update(pos, muted, vol = 1, b = null) { const block = b?.muffle || 0, echo = b?.echo || 0; hs.gain.setTargetAtTime(echo * .55, ctx.currentTime, .15); const D = Math.hypot(pos.x - a.ear.x, pos.y - a.ear.y, pos.z - a.ear.z), v = (muted ? 0 : Math.max(0, 1 - D / 110) ** 1.3 * 1.5 * vol / (1 + Math.max(0, D - 5) * .022)) * (1 - .62 * block); g.gain.setTargetAtTime(v, ctx.currentTime, .06); f.frequency.setTargetAtTime((9000 - Math.min(1, D / 110) * 6600) * (1 - .88 * block) + 120, ctx.currentTime, .1); p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; an.getFloatTimeDomainData(d); let q = 0; for (let i = 0; i < 256; i += 2) q += d[i] * d[i]; const l = Math.min(1, Math.sqrt(q / 128) * 8); this.level += (l - this.level) * (l > this.level ? .5 : .12); }, stop() { try { s.disconnect(); g.disconnect(); p.disconnect(); w.disconnect(); hs.disconnect(); } catch { } el.srcObject = null; } };
   };
   // files are all levelled to the same loudness, so these numbers are the whole mix
   a.MIX = { step: .3, land: .42, page: .34, cast: .62, arc: .6, fizzle: .34, boom: .95, bolt: 1, fly: .62, fire: .6, wind: .3, listen: .3, day: .2, night: .22, water: .5, amb: .34,
@@ -73,7 +76,7 @@ export function createAudio() {
       const an = Math.random() * 6.283, d = e[2] + Math.random() * (e[3] - e[2]); a.play(e[0], { gain: a.MIX.amb * e[5] * (.7 + Math.random() * .5) * air * 2.2, vary: .06, ref: e[2] * .9, wet: .25, low: 6500, pos: { x: a.ear.x + Math.cos(an) * d, y: a.ear.y - 1.6 + e[4] * (.6 + Math.random() * .7), z: a.ear.z + Math.sin(an) * d } });
       lanes[i] = t + 2.6 + Math.random() * 6.5; if (e[0] === 'bird' && Math.random() < .45) lanes[i] = t + 1.2 + Math.random() * 1.5; }   // birds like to answer
   };
-  a.ear = { x: 0, y: 0, z: 0 };
+  a.ear = { x: 0, y: 0, z: 0 }; a.room = r => hallBed.gain.setTargetAtTime(r.wet * .6, ctx.currentTime, .2); a.block = null;
   a.listener = (p, f) => { a.ear.x = p.x; a.ear.y = p.y; a.ear.z = p.z; const l = ctx.listener; if (l.positionX) { l.positionX.value = p.x; l.positionY.value = p.y; l.positionZ.value = p.z; l.forwardX.value = f.x; l.forwardY.value = f.y; l.forwardZ.value = f.z; } else { l.setPosition(p.x, p.y, p.z); l.setOrientation(f.x, f.y, f.z, 0, 1, 0); } };
   a.setVoices = v => voices.gain.setTargetAtTime(v * 1.5, ctx.currentTime, .03);
   a.setVolume = v => { a.volume = v; master.gain.setTargetAtTime(v, ctx.currentTime, .03); };

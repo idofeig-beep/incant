@@ -1,17 +1,19 @@
-// Hold to talk. voice.listen(true) while the button is held; onSpell(label) fires when a spell is heard.
-// To add a spell, add an entry to SPELLS in spells.js with its sounds (ARPABET), nothing here changes.
-export function createVoice({ spells, onSpell, onProgress }) {
+// The microphone. Two ways to cast: 'hold' listens while the button is held, 'open' listens all the time.
+// voice.listen(true/false) is the button, or "playing" in open mode. onSpell(label, second) fires when a spell is heard,
+// onSaid(m) for everything else that was said, so the practice screen can show it.
+export function createVoice({ spells, onSpell, onSaid, onProgress }) {
   let worker = { postMessage() {} };
-  const v = { ready: false, mic: 'off', level: 0, listening: false, error: '', press: 0 };
+  const v = { ready: false, mic: 'off', level: 0, listening: false, error: '', press: 0, mode: 'hold', bar: 1, peak: 0 };
   const pre = []; let tail = 0, castFor = -1, rate = 0;
   const hear = ({ data: m }) => {
     if (m.type === 'ready') v.ready = true;
     else if (m.type === 'progress') onProgress?.(m.v);
     else if (m.type === 'error') { v.error = m.message; console.warn('voice:', m.message); }
-    else if (m.type === 'heard') { onSpell(m.label, m.press); castFor = m.press; }
+    else if (m.type === 'heard') { castFor = m.press; onSaid?.(m); onSpell(m.label, m.second); } else if (m.type === 'said') onSaid?.(m);
   };
   // called once the menu is up, so the download never delays it
-  v.load = () => { if (v.loading) return; v.loading = true; worker = new Worker(new URL('./voice-worker.js', import.meta.url), { type: 'module' }); worker.onmessage = hear; worker.onerror = e => { v.error = e.message || 'voice worker failed'; }; worker.postMessage({ type: 'init', spells }); if (rate) worker.postMessage({ type: 'rate', rate }); };
+  v.load = () => { if (v.loading) return; v.loading = true; worker = new Worker(new URL('./voice-worker.js', import.meta.url), { type: 'module' }); worker.onmessage = hear; worker.onerror = e => { v.error = e.message || 'voice worker failed'; }; worker.postMessage({ type: 'mode', mode: v.mode, bar: v.bar }); worker.postMessage({ type: 'init', spells }); if (rate) worker.postMessage({ type: 'rate', rate }); if (v.listening) worker.postMessage({ type: 'start', press: v.press }); };
+  v.setMode = (mode, bar) => { v.mode = mode; v.bar = bar; worker.postMessage({ type: 'mode', mode, bar }); };   // bar: how unsure it may be and still cast, 1 is normal
 
   v.startMic = async ctx => {
     if (v.mic === 'on' || v.mic === 'asking') return;
@@ -35,7 +37,7 @@ export function createVoice({ spells, onSpell, onProgress }) {
       v.mic = 'on';
     } catch (e) { v.mic = e.name === 'NotAllowedError' ? 'denied' : 'missing'; v.error = e.message; }
   };
-  v.muted = false; v.setMuted = m => { v.muted = m; if (v.track) v.track.enabled = !m; };   // silences the chat only; spells still hear you
+  v.muted = false; v.setMuted = m => { v.muted = m; if (v.track && v.track.enabled === m) v.track.enabled = !m; };   // silences the chat only; spells still hear you
   v.listen = on => {
     if (on === v.listening) return;
     v.listening = on;
@@ -43,7 +45,7 @@ export function createVoice({ spells, onSpell, onProgress }) {
       v.press++; tail = 0; worker.postMessage({ type: 'start', press: v.press });
       // ~0.3 s from just before the click, so a word started a touch early still counts
       for (const pcm of pre.splice(0)) worker.postMessage({ type: 'audio', pcm, press: v.press }, [pcm.buffer]);
-    } else tail = 22;   // keep hearing for ~0.9 s after release: people let go as they finish the word
+    } else if (v.mode === 'open') { tail = 0; worker.postMessage({ type: 'stop' }); } else tail = 22;   // keep hearing for ~0.9 s after release: people let go as they finish the word
   };
   v.heardThisPress = () => castFor === v.press;
   return v;

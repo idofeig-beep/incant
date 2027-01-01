@@ -24,6 +24,25 @@ const POSES_R = {
             g: [[12, -6, 8, 6], [8, 4, 14, 8], [2, 12, 24, 14], [-5, 20, 32, 18], [-12, 22, 32, 18]] },
   strike: { p: [.112, -.150, -.530], f: [-.20, .10, -.97], u: [.26, .95, .10], e: [.33, -.36, -.17],
             g: [[2, 10, 26, 24], [3, -6, 5, 3], [0, 38, 62, 34], [-2, 48, 68, 38], [-4, 52, 66, 38]] },
+  // for the newer spells
+  coil:   { p: [.215, -.060, -.350], f: [-.35, .86, -.36], u: [.35, .30, .88], e: [.37, -.38, -.12],     // ice gathered beside the cheek
+            g: [[10, 18, 26, 20], [6, 26, 40, 24], [2, 30, 42, 24], [-3, 34, 42, 26], [-9, 36, 42, 26]] },
+  flick:  { p: [.082, -.112, -.555], f: [-.24, .34, -.91], u: [.30, .90, .28], e: [.31, -.39, -.18],     // and thrown, fingers out
+            g: [[16, -10, 4, 4], [10, -8, 4, 3], [2, -6, 5, 3], [-7, -2, 8, 5], [-16, 2, 10, 6]] },
+  sky:    { p: [.165, .055, -.440], f: [-.16, .95, -.27], u: [.22, -.24, .94], e: [.35, -.30, -.15],      // reaching up to grab something very far away
+            g: [[22, -8, 10, 8], [14, 2, 20, 14], [4, 6, 24, 16], [-7, 10, 26, 18], [-18, 14, 28, 18]] },
+  slam:   { p: [.100, -.180, -.515], f: [-.16, -.12, -.98], u: [.16, .98, -.10], e: [.32, -.34, -.17],    // and pulling it down
+            g: [[20, -10, 6, 4], [14, 2, 8, 6], [3, 3, 9, 6], [-8, 5, 10, 6], [-20, 8, 12, 8]] },
+  ward:   { p: [.095, -.075, -.525], f: [-.05, .98, -.14], u: [.05, .14, .99], e: [.30, -.40, -.18],      // palm flat against something nobody else can see
+            g: [[26, -18, 2, 2], [6, -8, 4, 3], [2, -8, 4, 3], [-2, -8, 4, 3], [-7, -6, 5, 3]] },
+  self:   { p: [.090, -.150, -.395], f: [-.72, .58, -.34], u: [-.18, .26, -.95], e: [.36, -.40, -.14],    // palm drawn in to the chest
+            g: [[14, 0, 12, 10], [8, 10, 22, 14], [2, 14, 26, 16], [-4, 18, 28, 18], [-10, 22, 30, 18]] },
+  give:   { p: [.105, -.140, -.530], f: [-.14, .22, -.97], u: [.08, -.97, -.20], e: [.32, -.40, -.17],    // open hand, palm up
+            g: [[22, -8, 4, 4], [12, 4, 12, 8], [3, 6, 14, 9], [-6, 9, 16, 10], [-15, 13, 18, 11]] },
+  lift:   { p: [.100, -.040, -.520], f: [-.16, .46, -.87], u: [.06, -.86, -.50], e: [.32, -.36, -.17],    // and raising what lies in it
+            g: [[20, -4, 8, 6], [13, 10, 22, 14], [4, 14, 26, 16], [-7, 18, 28, 18], [-17, 22, 30, 18]] },
+  hush:   { p: [.120, -.085, -.500], f: [-.30, .88, -.36], u: [.10, .40, .91], e: [.33, -.38, -.16],      // five fingers closing like a mouth
+            g: [[8, 30, 34, 20], [4, 62, 74, 40], [1, 68, 80, 44], [-3, 72, 82, 46], [-7, 74, 80, 46]] },
 };
 const RN = Object.keys(POSES_R), THUMB_UP = [30, -26, 6, 4];
 // Left hand, in the book's own space (x right, y up the page, z out of the page).
@@ -65,8 +84,11 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
   const scene = new THREE.Scene(), fxScene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(50, 16 / 9, .03, 4); scene.add(camera);
   const L = (n, s, r) => TEX(renderer, base + n + '.jpg', s, r);
+  // one picture of ink for each pair of pages; the first is needed to start, the rest follow behind it
+  const inks = []; async function loadInk(i) { const b = await createImageBitmap(await (await fetch(`${base}ink${i}.webp`)).blob(), { imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), t = new THREE.Texture(b); t.format = THREE.RedFormat; t.flipY = false; t.anisotropy = 8; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; renderer.initTexture(t); return inks[i] = t; }
+  const digits = (() => { const c = document.createElement('canvas'); c.width = 1280; c.height = 192; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 1280, 192); g.fillStyle = '#fff'; g.font = '176px Fell, Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; for (let i = 0; i < 10; i++) g.fillText(i, i * 128 + 64, 100); const t = new THREE.CanvasTexture(c); t.format = THREE.RedFormat; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8; renderer.initTexture(t); return t; })();
   const [skinC, skinN, skinO, pageC, pageG, pageP, edgeT, leC, leN, leR, woolN, linenN, hemM, hemN, glb] = await Promise.all([
-    L('skin_c', 1), L('skin_n'), L('skin_orm'), L('pages_c', 1), L('pages_g'), L('pages_plain', 1), L('edge', 1, 1), L('leather_c', 1, 1), L('leather_n', 0, 1), L('leather_r', 0, 1), L('wool_n', 0, 1), L('linen_n', 0, 1), L('hem_m', 0, 1), L('hem_n', 0, 1),
+    L('skin_c', 1), L('skin_n'), L('skin_orm'), L('pages_b', 1), loadInk(0), L('pages_plain', 1), L('edge', 1, 1), L('leather_c', 1, 1), L('leather_n', 0, 1), L('leather_r', 0, 1), L('wool_n', 0, 1), L('linen_n', 0, 1), L('hem_m', 0, 1), L('hem_n', 0, 1),
     new GLTFLoader().loadAsync(base + 'hands.glb')]);
   for (const t of [skinC, skinN, skinO]) { t.flipY = false; t.needsUpdate = true; }
 
@@ -113,12 +135,19 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
   const brass = new THREE.MeshStandardMaterial({ name: 'vmBrass', color: new THREE.Color(.78, .50, .20), metalness: 1, roughness: .34, roughnessMap: leR });
   const edgeM = new THREE.MeshStandardMaterial({ name: 'vmEdge', map: edgeT, roughness: .95, vertexColors: true, side: THREE.DoubleSide });
   const ribbonM = new THREE.MeshStandardMaterial({ name: 'vmRibbon', color: new THREE.Color(.16, .008, .012), roughness: .5, side: THREE.DoubleSide });
-  const glowU = { uGlow: { value: pageG }, uFire: { value: 0 }, uBolt: { value: 0 }, uThA: { value: new V3() }, uThB: { value: new V3() }, uLift: { value: new THREE.Vector2() }, uText: { value: pageP }, uMid: { value: 0 } };
+  const HUES = [[3.2, .62, .06], [.34, .70, 3.1], [.25, 1.25, 2.9], [3.1, .95, .10], [.30, .95, 2.8], [1.55, .62, .16], [1.7, .70, 3.0], [.10, 1.15, 2.1], [.30, 1.9, .16], [2.3, 1.05, .06], [2.1, .78, .04], [.6, 1.3, 2.9], [.22, 1.0, 1.25], [1.9, .55, 2.6]].map(a => new V3(...a)), zero = () => ({ value: new Float32Array(14) });
+  const glowU = { uInkO: { value: pageG }, uInkN: { value: pageG }, uDig: { value: digits }, uBO: { value: 0 }, uBN: { value: 0 }, uSelL: { value: 0 }, uSelR: { value: 0 }, uLeft: zero(), uFrac: zero(), uGl: zero(), uHue: { value: HUES }, uThA: { value: new V3() }, uThB: { value: new V3() }, uLift: { value: new THREE.Vector2() }, uText: { value: pageP }, uMid: { value: 0 } };
   const pageAO = `float capAO(vec3 p,vec3 a,vec3 b){vec3 ab=b-a;float h=clamp(dot(p-a,ab)/dot(ab,ab),0.,1.);return 1.-.62*(1.-smoothstep(.004,.030,length(p-a-ab*h)));}`;
-  const GLOW = uv => `{ float g=texture2D(uGlow,${uv}).r*(1.-isText); float l=step(${uv}.x,.5); float a=mix(uBolt,uFire,l);
-          float fl=.82+.18*sin(uT*mix(23.,7.,l)+${uv}.y*mix(60.,16.,l))*sin(uT*mix(41.,11.,l)-${uv}.x*22.);
-          vec3 gc=mix(vec3(.10,.34,2.9),vec3(3.2,.46,.02),l); float am=min(a*1.6,1.); totalEmissiveRadiance+=gc*(g*g*2.2+g*.35)*a*fl; diffuseColor.rgb*=(1.-.92*g*am)*(1.-.38*am); diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.72,.82,1.),vec3(1.,.80,.62),l),am); }`;
-  const mkPage = (name, tex, glow) => patch(Object.assign(new THREE.MeshStandardMaterial({ name, map: tex, roughness: .86, side: THREE.DoubleSide, vertexColors: true }), { userData: { u: glowU } }),
+  // ink, glow and the countdowns. A page shows its own spell large and seven small signs at the foot; the ring around a sign fills while the spell rests.
+  const BOOK = `uniform sampler2D uInkO,uInkN,uDig; uniform float uBO,uBN,uLeft[14],uFrac[14],uGl[14]; uniform vec3 uHue[14];
+    float digit(vec2 p,float n){ vec2 q=clamp(p+.5,0.01,.99); return texture2D(uDig,vec2((n+q.x)/10.,q.y)).r*step(abs(p.x),.5)*step(abs(p.y),.5); }
+    float number(vec2 p,float v){ float n=floor(v+.5),t=floor(n/10.+.01),two=step(9.5,n),o=n-10.*t,l=step(p.x,0.); return digit(vec2((p.x+two*mix(-.25,.25,l))/.62,p.y),mix(o,t,two*l)); }
+    void book(vec2 uv,float sel,inout vec3 col,out vec3 em){ float side=step(.5,uv.x); vec2 P=vec2(clamp((uv.x-side*.5)*2.,0.,1.)*1024.,(1.-uv.y)*1434.); int i=int(mix(uBO,uBN,sel)*2.+side+.5); float k=min(mix(texture2D(uInkO,uv).r,texture2D(uInkN,uv).r,sel)*1.35,1.);
+      vec3 hu=uHue[i]; float reg=smoothstep(1016.,1004.,P.y)*smoothstep(112.,124.,P.y)*step(104.,P.x)*step(P.x,920.); vec2 d=P-vec2(512.,700.); float r=length(d),f=uFrac[i],on=smoothstep(0.,.012,f),a=fract(atan(d.x,-d.y+1e-4)/6.28318+1.),fill=smoothstep(.004,-.004,a-(1.-f)),ring=smoothstep(238.,243.,r)*smoothstep(301.,297.,r),in_=smoothstep(236.,226.,r);
+      k*=1.-on*(in_*.80+ring*(1.-fill)*.55); float nb=number(vec2(d.x,-d.y)/300.,ceil(uLeft[i]))*on*in_; float rf=on*ring*fill; em=hu*(rf*(.20+k*.55)+nb*.62); float dk=max(nb,rf*.94);
+      float id=clamp(floor((P.x-160.)/117.33+.5),0.,6.); vec2 c=P-vec2(160.+id*117.33,1216.); float q=length(c); int j=int(id+side*7.+.5); float g=uFrac[j],o2=smoothstep(0.,.012,g),b=fract(atan(c.x,-c.y+1e-4)/6.28318+1.),fl=smoothstep(.01,-.01,b-(1.-g)),rs=smoothstep(39.,42.,q)*smoothstep(52.,49.,q),is=smoothstep(40.,37.,q); k*=1.-o2*is*.86; float ns=number(vec2(c.x,-c.y)/60.,ceil(uLeft[j]))*o2*is; em+=uHue[j]*(o2*rs*(.02+fl*.55)+ns*.62); dk=max(dk,max(ns,o2*rs*(.35+.6*fl))); em+=vec3(0.)+uHue[j]*k*smoothstep(54.,50.,q)*max(uGl[j]-.3,0.)*1.4; 
+      float am=uGl[i],fk=.86+.14*sin(uT*11.+P.y*.021)*sin(uT*17.-P.x*.017); em+=hu*(k*k*.95+k*.16)*reg*am*fk*(1.-on*.6*in_); vec3 ink=mix(vec3(.030,.0125,.0065),hu*.030+vec3(.012,.008,.008),reg*.65); col=mix(col,ink,clamp(k*.97,0.,1.)); col=mix(col,ink*.5,clamp(dk,0.,1.)); col*=1.-.30*min(am*reg,1.); }`;
+  const mkPage = (name, tex, glow) => patch(Object.assign(new THREE.MeshStandardMaterial({ name, map: tex, color: new THREE.Color(.70, .69, .67), roughness: .9, side: THREE.DoubleSide, vertexColors: true }), { userData: { u: glowU } }),
     v => v.replace('#include <common>', `#include <common>
       uniform vec2 uLift; uniform float uT; varying vec3 vBk; ${PROF_GLSL}
       vec3 sheet(vec2 q,float s){ float x=q.x/${PW}; float y=q.y/${PH}; 
@@ -126,11 +155,11 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
         return vec3(s*(q.x-l*l*3.2-l*.12),q.y,prof(q.x)+.0007+max(l,0.)); }`)
       .replace('#include <beginnormal_vertex>', `float sd=sign(uv.x-.5+1e-6*position.x); vec2 pq=vec2(abs(position.x),position.y); vec3 P0=sheet(pq,sd),Pa=sheet(pq+vec2(.002,0.),sd),Pb=sheet(pq+vec2(0.,.002),sd); vec3 objectNormal=normalize(cross(Pa-P0,Pb-P0))*sd; vBk=P0;`)
       .replace('#include <begin_vertex>', 'vec3 transformed=P0;'),
-    f => f.replace('#include <common>', `#include <common>\nuniform sampler2D uGlow; uniform sampler2D uText; uniform float uMid,uFire,uBolt,uT; uniform vec3 uThA,uThB; varying vec3 vBk; ${pageAO}`)
+    f => f.replace('#include <common>', `#include <common>\nuniform sampler2D uText; uniform float uMid,uSelL,uSelR,uT; uniform vec3 uThA,uThB; varying vec3 vBk; ${pageAO} ${glow ? BOOK : ''}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\n float cao=capAO(vBk,uThA,uThB);')
-      .replace('#include <map_fragment>', glow ? 'float isText=uMid*step(.5,vMapUv.x); diffuseColor*=mix(texture2D(map,vMapUv),texture2D(uText,vMapUv),isText);' : '#include <map_fragment>')
+      .replace('#include <map_fragment>', glow ? 'float isText=uMid*step(.5,vMapUv.x); diffuseColor*=texture2D(map,vMapUv); vec3 bem; book(vMapUv,vMapUv.x<.5?uSelL:uSelR,diffuseColor.rgb,bem); diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(uText,vMapUv).rgb*.69,isText); bem*=1.-isText;' : '#include <map_fragment>')
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse*=cao; reflectedLight.directDiffuse*=mix(1.,cao,.45);')
-      .replace('#include <emissivemap_fragment>', glow ? GLOW('vMapUv') : ''));
+      .replace('#include <emissivemap_fragment>', glow ? 'totalEmissiveRadiance+=bem;' : ''));
   const pageTop = mkPage('vmPage', pageC, true), pagePlain = mkPage('vmPlain', pageP, false);
 
   // ---- book
@@ -166,17 +195,17 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
   // pages that riffle across on a cast
   const NR = 7, PAGES = 3, rifU = { uA: { value: new Float32Array(NR).fill(-1) }, uB: { value: new Float32Array(NR) } };
   const rg = new THREE.InstancedBufferGeometry(), pg = new THREE.PlaneGeometry(1, 1, 30, 8); rg.index = pg.index; rg.setAttribute('position', pg.attributes.position); rg.setAttribute('uv', pg.attributes.uv); rg.setAttribute('normal', pg.attributes.normal); rg.setAttribute('aI', new THREE.InstancedBufferAttribute(new Float32Array(NR).map((_, i) => i), 1)); rg.instanceCount = PAGES;
-  const rifM = new THREE.MeshStandardMaterial({ name: 'vmRiffle', map: pageC, roughness: .86, side: THREE.DoubleSide }); rifM.userData.u = { ...glowU, ...rifU };
+  const rifM = new THREE.MeshStandardMaterial({ name: 'vmRiffle', map: pageC, color: new THREE.Color(.70, .69, .67), roughness: .9, side: THREE.DoubleSide }); rifM.userData.u = { ...glowU, ...rifU };
   patch(rifM, v => v.replace('#include <common>', `#include <common>\nattribute float aI; varying float vI; varying vec3 vBk; uniform vec2 uLift; uniform float uT; uniform float uA[${NR}]; uniform float uB[${NR}];
       ${PROF_GLSL}
       vec3 rif(float u,float y,float A,float B){ float b=abs(B)<.02?.02:B; vec3 r=vec3(${PW}/b*(sin(A)-sin(A-b*u)),y*(1.-.0*u),.0115+${PW}/b*(cos(A-b*u)-cos(A))); float x=min(abs(r.x)/${PW},1.),n=sin(uT*9.1+y/${PH}*2.3+sign(r.x))*.35+sin(uT*14.7-y/${PH}*4.1+x*3.)*.22+sin(uT*3.3+sign(r.x)*2.)*.43; float l=(r.x>0.?uLift.y:uLift.x)*pow(x,2.4)*(.58-.42*y/${PH})*(.62+.38*n); r.z=max(r.z,prof(abs(r.x))+.0019+.0007*mix(aI,${(PAGES - 1).toFixed(1)}-aI,smoothstep(-.012,.012,r.x))+max(l,0.)*1.04); return r; }`)
     .replace('#include <beginnormal_vertex>', `float A=uA[int(aI)],B=uB[int(aI)]+.25*position.y; vec2 rq=vec2(pow(uv.x,1.5),(uv.y*2.-1.)*${PH}); vec3 r0=rif(rq.x,rq.y,A,B); vec3 dr=rif(rq.x+.01,rq.y,A,B)-r0; vec3 objectNormal=normalize(cross(dr,vec3(0.,1.,0.))); if(A<0.)r0=vec3(0.,0.,-.01);`)
     .replace('#include <begin_vertex>', 'vec3 transformed=r0; vBk=r0;').replace('#include <uv_vertex>', '#include <uv_vertex>\n vI=aI; vMapUv.x=pow(uv.x,1.5);'),
     // a leaf carries the right-hand page away on its face and brings the left-hand page back on its last back, so nothing ever pops
-    f => f.replace('#include <common>', `#include <common>\nuniform sampler2D uGlow,uText; uniform float uFire,uBolt,uT; varying float vI; varying vec3 vBk;`)
+    f => f.replace('#include <common>', `#include <common>\nuniform sampler2D uText; uniform float uT; varying float vI; varying vec3 vBk; ${BOOK}`)
       .replace('#include <map_fragment>', `vec2 pv=vec2(gl_FrontFacing?.5+.5*vMapUv.x:.5-.5*vMapUv.x,vMapUv.y); float isText=(gl_FrontFacing?vI<.5:vI>${(PAGES - 1.5).toFixed(1)})?0.:1.;
-        diffuseColor*=mix(texture2D(map,pv),texture2D(uText,pv),isText); diffuseColor.rgb*=.42+.58*smoothstep(0.,.13,vMapUv.x);`)
-      .replace('#include <emissivemap_fragment>', GLOW('pv')));
+        diffuseColor*=texture2D(map,pv); vec3 bem; book(pv,gl_FrontFacing?0.:1.,diffuseColor.rgb,bem); diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(uText,pv).rgb*.69,isText); bem*=1.-isText; diffuseColor.rgb*=.42+.58*smoothstep(0.,.13,vMapUv.x);`)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=bem;'));
   const riffle = new THREE.Mesh(rg, rifM); riffle.frustumCulled = false; riffle.receiveShadow = true; riffle.visible = false; book.add(riffle);
 
   // ---- hands
@@ -229,8 +258,10 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
   const bk = new Spring(6, 9, .7), look = new Spring(2, 13, .62), landS = new Spring(1, 14, .5), walk = new Spring(1, 7, 1), lis = new Spring(1, 9, 1), air = new Spring(1, 8, .8), lift = new Spring(2, 16, .35);
 
   // cast timelines: [until, pose, stiffness, damping]
-  const TL = { fire: [[.10, 'back', 34, .95], [.34, 'push', 46, .62], [.62, 'push', 16, .8], [9, null, 9, .86]], lightning: [[.14, 'raise', 30, .8], [.44, 'strike', 52, .58], [.74, 'strike', 16, .8], [9, null, 8.5, .86]] };
-  let act = null, actT = 99, bookKick = 0; const bookGlow = { fire: 0, lightning: 0 }, castGlow = { fire: 0, lightning: 0 };
+const end = [9, null, 9, .86], TL = { fire: [[.10, 'back', 34, .95], [.34, 'push', 46, .62], [.62, 'push', 16, .8], end], lightning: [[.14, 'raise', 30, .8], [.44, 'strike', 52, .58], [.74, 'strike', 16, .8], [9, null, 8.5, .86]],
+    throw: [[.12, 'coil', 32, .92], [.36, 'flick', 50, .6], [.64, 'flick', 15, .8], end], sky: [[.46, 'sky', 17, .78], [.80, 'slam', 34, .66], [1.15, 'slam', 13, .85], [9, null, 7.5, .88]], ward: [[.62, 'ward', 27, .62], [.92, 'ward', 12, .9], end], self: [[.16, 'give', 24, .9], [.58, 'self', 22, .78], [.86, 'self', 12, .9], end],
+    give: [[.66, 'give', 21, .74], [.92, 'give', 11, .9], end], hush: [[.14, 'ward', 30, .85], [.60, 'hush', 34, .72], [.92, 'hush', 12, .9], end], rise: [[.22, 'give', 24, .85], [.9, 'lift', 9, .9], [1.2, 'lift', 7, 1], end] };
+  let act = null, actT = 99, frozen = 0, spread = 0, target = 0, next = -1; const bookGlow = {}, castGlow = new Float32Array(14), was = new Float32Array(14);
   let lastPx = 0;
 
   function applyHand(h, W, Qh, E, dt) { // W wrist, Qh hand orientation, E elbow anchor
@@ -247,9 +278,9 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
   function applyFingers(h, g) { for (let a = 0; a < 5; a++) for (let b = 0; b < 3; b++) { const j = h.F[a][b], fl = -g[a * 4 + 1 + b] * DEG, sp = b === 0 ? g[a * 4] * DEG * h.s : 0; _q.set(Math.sin(fl / 2), 0, 0, Math.cos(fl / 2)); if (b === 0) { _q2.set(0, 0, Math.sin(sp / 2), Math.cos(sp / 2)); _q.premultiply(_q2); } j.o.quaternion.copy(j.q).multiply(_q); } }
 
   const env = new THREE.Euler();
-  let thumbUp = 0, turning = false, turnT = 0, turnAgain = false;
+  let clock = 0, thumbUp = 0, turning = false, turnT = 0, turnAgain = false;
   function update(dt, s) {
-    dt = Math.min(dt, .1); const t = s.time, mc = s.mainCamera; tU.value = t;
+    dt = Math.min(dt, .1); tU.value = s.time; const real = dt; dt *= 1 - .97 * frozen; clock += dt; const t = clock, mc = s.mainCamera;
     if (camera.aspect !== mc.aspect) { camera.aspect = mc.aspect; camera.updateProjectionMatrix(); }
     // lighting into camera space
     mc.getWorldQuaternion(_q3); _q2.copy(_q3).invert(); sunV.value.copy(sunDir).applyQuaternion(_q2).normalize(); sunC.value.copy(sunColor).multiplyScalar(tune.sun); sun.color.copy(sunC.value); sun.position.copy(sun.target.position).addScaledVector(sunV.value, .95);
@@ -258,8 +289,8 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
 
     const on = s.listening ? 1 : 0, mic = s.mic || 0; lis.t[0] = on; lis.step(dt); const lk = lis.x[0];
     // which pose are we heading for
-    actT += dt; let want = on ? 1 : 0, w = 10.5, z = .74;
-    if (act) { let q = null; for (const k of TL[act]) if (actT < k[0]) { q = k; break; } if (!q || (q[1] === null && actT > 1.6)) act = null; else { if (q[1]) want = RN.indexOf(q[1]); w = q[2]; z = q[3]; } }
+    if (act === 'rise' && s.channel && actT > .8) actT = .8; actT += dt; let want = on ? 1 : 0, w = 10.5, z = .74;
+    if (act) { let q = null; for (const k of TL[act]) if (actT < k[0]) { q = k; break; } if (!q || (q[1] === null && actT > 2)) act = null; else { if (q[1]) want = RN.indexOf(q[1]); w = q[2]; z = q[3]; } }
     for (let i = 0; i < nP; i++) arms.t[i] = i === want ? 1 : 0; arms.w = w; arms.z = z; arms.step(dt);
     for (let f = 0; f < 5; f++) { const F = fings[f]; for (let i = 0; i < nP; i++) F.t[i] = arms.t[i]; F.w = w * [1.1, 1.02, .94, .86, .78][f]; F.z = Math.min(1, z + .04); F.step(dt); }
     // shared body motion
@@ -271,7 +302,7 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
     // ---- right hand
     const H = hands.R, P = H.pos.copy(base0.p), E = H.elbow.copy(base0.e); _v4.set(0, 0, 0);
     for (let i = 1; i < nP; i++) { const k = arms.x[i], r = R[i]; P.addScaledVector(r.dp, k); E.addScaledVector(r.de, k); _v4.addScaledVector(r.dr, k); }
-    const ten = lk * (1 - clamp(arms.x[2] + arms.x[3] + arms.x[4] + arms.x[5], 0, 1)); // gathering tension
+    const ten = lk * (1 - clamp(1 - Math.max(0, arms.x[0]) - Math.max(0, arms.x[1]), 0, 1)); // gathering tension
     const tr = ten * (.0008 + mic * .0022);
     P.x += bx * 1.15 - sx * .55 + br2 * .0018 + Math.sin(t * 31) * tr; P.y += by * 1.1 + sy * .5 + br * .0030 + drop + Math.sin(t * 37 + 1) * tr + mic * ten * .006; P.z += Math.cos(b) * .010 * wk + Math.sin(t * .61) * .0015;
     _v4.x += sy * .9 + Math.sin(b * 2) * .018 * wk + br * .012; _v4.y += -sx * 1.1 + Math.sin(t * .7) * .012 + Math.sin(b) * .02 * wk; _v4.z += -sx * .8 + Math.sin(t * .93 + 2) * .015 + bx * 2;
@@ -296,20 +327,28 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
     // pages: gusts lift the corners, a cast riffles the book
     const gust = smooth(.25, 1, .5 + .5 * Math.sin(t * .47) * Math.sin(t * .31 + 1.3)) * .020 + .0035; lift.t[0] = gust + cast * .012 + lk * .004; lift.t[1] = gust * .9 * (1 - cast) + .001 + lk * .004 + wk * .006; lift.step(dt); glowU.uLift.value.set(Math.max(0, lift.x[0]), Math.max(0, lift.x[1]));
     rbU.uSw.value.set(Math.sin(t * 1.7) * .006 - sx * .25 + bx * 1.5, Math.sin(t * 2.3 + 1) * .005 + gust * .3 + cast * .03);
-if (turning) { turnT += dt; const start = i => .14 + i * .38, D = 1.55, last = PAGES - 1; // a leaf is picked up gently, hangs for a moment near the top, floats down and stays until the last one covers it
+    if (turning) { turnT += dt * 1.3; const start = i => .12 + i * .36, D = 1.5, last = PAGES - 1; // a leaf is picked up gently, hangs for a moment near the top, floats down and stays until the last one covers it
       for (let i = 0; i < PAGES; i++) { const u = clamp((turnT - start(i)) / D, 0, 1), q = u * u * u * (u * (6 * u - 15) + 10), e = clamp(q * .82 + u * .18 - .05 * Math.sin(u * 6.283), 0, 1), m = Math.sin(u * Math.PI);
         rifU.uA.value[i] = turnT < start(i) ? -1 : e * Math.PI; rifU.uB.value[i] = (Math.sin(Math.min(1, u * 1.35) * Math.PI) * .95 - Math.sin(Math.max(0, u - .55) / .45 * Math.PI) * .55) + Math.sin(t * 5.1 + i * 2) * .07 * m; }
-      glowU.uMid.value = turnT >= start(0) && turnT < start(last) ? 1 : 0;
-      if (turnT >= start(last) + D) { turning = false; rifU.uA.value.fill(-1); if (turnAgain) { turnAgain = false; turning = true; turnT = 0; } } }
+      glowU.uMid.value = turnT >= start(0) && turnT < start(last) ? 1 : 0; glowU.uSelR.value = turnT >= start(0) ? 1 : 0;
+      if (turnT >= start(last) + D) { turning = false; rifU.uA.value.fill(-1); open(target); if (next >= 0) { const n = next; next = -1; turnTo(n); } } }
     riffle.visible = turning;
 
     // ink glow: soft while listening, bright for the spell that was spoken
-    const dec = Math.exp(-dt * 2.2); castGlow.fire *= dec; castGlow.lightning *= dec; const soft = lk * (.20 + mic * .35 + .05 * Math.sin(t * 3.1)); glowU.uFire.value = Math.max(soft, castGlow.fire, bookGlow.fire); glowU.uBolt.value = Math.max(soft, castGlow.lightning, bookGlow.lightning);
+    const dec = Math.exp(-dt * 1.7), soft = lk * (.16 + mic * .30 + .04 * Math.sin(t * 3.1)); for (let i = 0; i < 14; i++) { const l = glowU.uLeft.value[i]; if (was[i] > 0 && l <= 0) castGlow[i] = Math.max(castGlow[i], .95); was[i] = l; castGlow[i] *= dec; glowU.uGl.value[i] = Math.max(soft, castGlow[i]); }   // soft while listening, bright for the spell that was spoken, a wink when one is ready again
+    frozen += ((s.frozen ? 1 : 0) - frozen) * (1 - Math.exp(-(s.frozen ? 12 : 5) * real)); if (frozen > .002) { skin.emissive.setRGB(.035 * frozen, .085 * frozen, .14 * frozen); for (const w of wools) w.emissive.setRGB(.02 * frozen, .05 * frozen, .09 * frozen); } else if (skin.emissive.b) { skin.emissive.setRGB(0, 0, 0); for (const w of wools) w.emissive.setRGB(0, 0, 0); }
 
     // palm centre, in front of the palm
     _v.set(-.004, -.045, -.085).applyQuaternion(H.quat).add(H.pos); palm.position.copy(_v); palm.quaternion.copy(H.quat); palm.updateMatrixWorld();
   }
-  function cast(kind) { act = kind === 'lightning' ? 'lightning' : 'fire'; actT = 0; castGlow[act] = 1.25; if (turning) turnAgain = turnT > 1; else { turning = true; turnT = 0; } }
+  // ---- the open pages
+  function open(k) { spread = target = k; glowU.uInkO.value = inks[k] || inks[0]; glowU.uInkN.value = glowU.uInkO.value; glowU.uBO.value = glowU.uBN.value = inks[k] ? k : 0; glowU.uSelL.value = glowU.uSelR.value = 0; glowU.uMid.value = 0; }
+  function turnTo(k) { if (!inks[k]) return; if (turning) { if (k !== target) next = k; else next = -1; return; } if (k === spread) return; target = k; glowU.uInkN.value = inks[k]; glowU.uBN.value = k; turning = true; turnT = 0; }
+  const IDS = ['fire', 'lightning', 'freeze', 'meteor', 'shield', 'stonewall', 'blink', 'fly', 'heal', 'arise', 'link', 'copy', 'cloak', 'silence'];
+  function cast(kind, pose = kind) { act = TL[pose] ? pose : 'fire'; actT = 0; const i = Math.max(0, IDS.indexOf(kind)); castGlow[i] = 1.25; turnTo(i >> 1); }
+  function nudge(i) { castGlow[i] = Math.max(castGlow[i], .5); turnTo(i >> 1); }   // asked for a spell that still rests: show it
+  function setRest(left, frac) { glowU.uLeft.value.set(left); glowU.uFrac.value.set(frac); }
+  (async () => { for (let i = 1; i < 7; i++) try { await loadInk(i); } catch (e) { console.warn('page', i, e.message); } })();
   function castPoint(mc, out) { out.copy(palm.position).project(camera); const d = .8, h = Math.tan(mc.fov * DEG / 2) / (mc.zoom || 1); return out.set(out.x * h * mc.aspect * d, out.y * h * d, -d).applyMatrix4(mc.matrixWorld); }
   // look = {robe:'#hex', trim:'#hex', skin:'#hex'}; any may be missing
   const SKIN0 = new THREE.Color().setRGB(194 / 255, 140 / 255, 110 / 255, THREE.SRGBColorSpace), _c = new THREE.Color();
@@ -318,5 +357,5 @@ if (turning) { turnT += dt; const start = i => .14 + i * .38, D = 1.55, last = P
     if (l.trim) lookU.uTrim.value.set(l.trim);
     if (l.skin) { _c.set(l.skin); const r = _c.r / SKIN0.r, g = _c.g / SKIN0.g, b = _c.b / SKIN0.b, m = (r + g + b) / 3; skin.color.setRGB(m + (r - m) * .7, m + (g - m) * .7, m + (b - m) * .7); }
   }
-  return { scene, fxScene, camera, update, cast, castPoint, setLook, palm, light, bookGlow, tune, sun, hands, _book: book, _poses: { POSES_R, HOLD_L, LP } };
+  return { scene, fxScene, camera, update, cast, nudge, setRest, turnTo, castPoint, setLook, palm, light, bookGlow, tune, sun, hands, _book: book, _poses: { POSES_R, HOLD_L, LP } };
 }

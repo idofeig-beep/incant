@@ -11,7 +11,7 @@ void main(){
   if(all(greaterThan(u,vec2(0.)))&&all(lessThan(u,vec2(1.)))){ a=texture(uA,u); b=texture(uB,u); }
   vec2 p=uWin.xy+vU*uWin.w, x=a.xy, v=a.zw, F=vec2(0.);
   // spring, a little softer when charred
-  F-=x*150.*(1.-.93*smoothstep(.1,.7,b.z))*(1.-.97*smoothstep(.0,.3,b.w))+v*(4.2+9.*b.z+12.*smoothstep(0.,.3,b.w));
+  F-=x*150.*(1.-.93*smoothstep(.1,.7,b.z))*(1.-.97*smoothstep(.0,.3,b.w))+v*(4.2+9.*max(b.z,0.)+12.*smoothstep(0.,.3,b.w));
   // the walker: parts the grass and presses it down
   if(uFoot.w>0.) walker(p,uFoot.xy,uFootV,uFoot.z,x,F,b);
   for(int i=0;i<uNW;i++) walker(p,uWalk[i].xy,uWalk[i].zw,.62,x,F,b);
@@ -27,13 +27,13 @@ void main(){
   float vl=length(v); v*=min(1.,26./max(vl,1e-3)); x+=v*uDt; float xl=length(x); if(xl>1.7){ x*=1.7/xl; v*=.6; }
   if(uNB>0){ // torn outline: the place is warped by turned noise, so neither circles nor straight runs survive
     mat2 M=mat2(.80,.60,-.60,.80); vec2 w=texture(uNoise,M*p/4.1).gb*1.5+texture(uNoise,M*p/1.27+.4).ar*.75-1.125; float gr=texture(uNoise,M*p/.61).r-.5;
-    for(int i=0;i<uNB;i++){ float R=uBurn[i].z; vec2 q=p+w*min(1.5,.35+R*.55)-uBurn[i].xy; float l=length(q)/R+gr*.5; float k=smoothstep(1.22,.50,l); b.x=max(b.x,k*uBurn[i].w); b.y=max(b.y,smoothstep(1.,.55,l)*uPushD[i].w); } }
+    for(int i=0;i<uNB;i++){ float R=uBurn[i].z; vec2 q=p+w*min(1.5,.35+R*.55)-uBurn[i].xy; float l=length(q)/R+gr*.5; float k=smoothstep(1.22,.50,l); if(uBurn[i].w<-1.5){ b.y=min(b.y,0.)-0.; b.y=min(b.y,-k); continue; } if(uBurn[i].w<0.){ b.x=max(0.,b.x+uBurn[i].w*k); b.y=mix(b.y,0.,k*.5); b.z=min(b.z,0.)*step(b.z,0.)+max(b.z,0.)*(1.-k*.2); if(b.z<=.02) b.z=min(b.z,-k*uPushD[i].w); continue; } b.x=max(b.x,k*uBurn[i].w); b.y=max(b.y,smoothstep(1.,.55,l)*uPushD[i].w); } }
   if(uSlow>0.){ // ten times a second: fire creeps outward through the blades, then dies from the middle
     vec2 e=vec2(1.4/float(textureSize(uB,0).x),0.); vec4 b1=texture(uB,u+e.xy),b2=texture(uB,u-e.xy),b3=texture(uB,u+e.yx),b4=texture(uB,u-e.yx);
     float hn=max(max(b1.y,b2.y),max(b3.y,b4.y)), inner=min(min(b1.x,b2.x),min(b3.x,b4.x)); float nz=texture(uNoise,p/1.1).a;
     if(b.x<.6&&hn>.42) b.y=max(b.y,hn-.045-.16*nz);
     b.x=max(b.x,min(smoothstep(.20,.5,b.y),max(max(b1.x,b2.x),max(b3.x,b4.x))-.05-.10*nz));
-    b.y*=exp(-uSlow*mix(.30,1.05,smoothstep(.75,.98,inner))); b.x=max(0.,b.x-uSlow/110.*step(b.y,.05)); b.z=max(0.,b.z-uSlow*(.012+.016*b.z)); }
+    b.y=b.y>0.?b.y*exp(-uSlow*mix(.30,1.05,smoothstep(.75,.98,inner))):min(0.,b.y+uSlow/15.); b.x=max(0.,b.x-uSlow/110.*step(b.y,.05)); b.z=b.z>0.?max(0.,b.z-uSlow*(.012+.016*b.z)):min(0.,b.z+uSlow/70.); }
   oA=vec4(x,v); oB=b;
 }`;
 export function createSim({ renderer, noise, shared, mobile }) {

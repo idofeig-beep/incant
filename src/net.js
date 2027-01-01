@@ -2,20 +2,21 @@
 // movement (fast, may drop), events (reliable) and voice. Everything that arrives from others is checked before use.
 import { createRelay } from './mqtt.js';
 const V = 'incant1', MAX = 8, ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
+export const MODES = ['free', 'soul', 'waves'];
 const rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b & 31]).join('');
 export const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').trim().slice(0, n);
 const num = (x, a, b, d = 0) => Number.isFinite(x = +x) ? Math.max(a, Math.min(b, x)) : d, isId = s => typeof s === 'string' && /^[A-Z2-9]{4,12}$/.test(s);
 
 export function createNet({ local = false } = {}) {
   const me = rid(10), relay = createRelay({ local }), n = { me, relay, lobby: null, peers: new Map(), lobbies: new Map(), status: '', on: {}, profile: {}, track: null };
-  const emit = (e, ...a) => n.on[e]?.(...a); let members = [], beat = 0, lastOut = 0, searching = false, joining = null, watching = false, version = 2;
+  const emit = (e, ...a) => n.on[e]?.(...a); let members = [], beat = 0, lastOut = 0, searching = false, joining = null, watching = false, version = 3;
   relay.onState = c => emit('relay', c);
   relay.subscribe(`${V}/p/${me}`, signal);
 
   // ---- the live lobby list
-  const onLobby = m => { if (!isId(m.id) || !isId(m.host) || m.v !== version) return; if (m.gone) { if (n.lobbies.get(m.id)?.host === m.host) { n.lobbies.delete(m.id); emit('lobbies'); } return; } const o = n.lobbies.get(m.id), l = { id: m.id, host: m.host, name: clean(m.name, 24) || 'Unnamed', n: num(m.n, 1, MAX, 1) | 0, max: num(m.max, 2, MAX, MAX) | 0, quick: !!m.quick, seen: performance.now() }; n.lobbies.set(m.id, l); if (n.lobbies.size > 200) n.lobbies.delete(n.lobbies.keys().next().value); if (!o || o.n !== l.n || o.name !== l.name) emit('lobbies'); };
+  const onLobby = m => { if (!isId(m.id) || !isId(m.host) || m.v !== version) return; if (m.gone) { if (n.lobbies.get(m.id)?.host === m.host) { n.lobbies.delete(m.id); emit('lobbies'); } return; } const o = n.lobbies.get(m.id), l = { id: m.id, host: m.host, name: clean(m.name, 24) || 'Unnamed', n: num(m.n, 1, MAX, 1) | 0, max: num(m.max, 2, MAX, MAX) | 0, quick: !!m.quick, mode: MODES.includes(m.mode) ? m.mode : 'free', size: num(m.size, 1, 4, 2) | 0, on: !!m.on, seen: performance.now() }; n.lobbies.set(m.id, l); if (n.lobbies.size > 200) n.lobbies.delete(n.lobbies.keys().next().value); if (!o || o.n !== l.n || o.name !== l.name || o.mode !== l.mode || o.on !== l.on) emit('lobbies'); };
   n.watch = on => { if (on === watching) return; watching = on; if (on) { relay.subscribe(`${V}/lobbies/+`, onLobby); relay.publish(`${V}/who`, { t: Date.now(), r: rid(4) }); } else if (!searching) relay.unsubscribe(`${V}/lobbies/+`); };
-  const announce = (gone = false) => { const L = n.lobby; if (L && L.host === me && !L.private) relay.publish(`${V}/lobbies/${L.id}`, gone ? { v: version, id: L.id, host: me, gone: 1, t: Date.now() } : { v: version, id: L.id, host: me, name: L.name, n: members.length, max: L.max, quick: L.quick ? 1 : 0, t: Date.now() }); };
+  const announce = (gone = false) => { const L = n.lobby; if (L && L.host === me && !L.private) relay.publish(`${V}/lobbies/${L.id}`, gone ? { v: version, id: L.id, host: me, gone: 1, t: Date.now() } : { v: version, id: L.id, host: me, name: L.name, n: members.length, max: L.max, quick: L.quick ? 1 : 0, mode: L.mode, size: L.size, on: L.on ? 1 : 0, t: Date.now() }); };
   // hosts answer at once when someone opens the list, and repeat twice a second
   relay.subscribe(`${V}/who`, () => setTimeout(announce, Math.random() * 60));
   setInterval(() => {   // matchmaking heart: four checks a second
@@ -26,19 +27,19 @@ export function createNet({ local = false } = {}) {
   }, 250);
 
   // ---- create / join / quick join
-  n.create = ({ name, isPrivate = false, max = MAX, quick = false } = {}) => { n.leave(true); n.lobby = { id: rid(5), host: me, name: clean(name, 24) || `${n.profile.name || 'Wizard'}'s field`, private: isPrivate, max: num(max, 2, MAX, MAX) | 0, quick }; members = [me]; announce(); emit('lobby', n.lobby); return n.lobby; };
+  n.create = ({ name, isPrivate = false, max = MAX, quick = false, mode = 'free', fill = false, size = 2 } = {}) => { if (mode === 'soul') max = size * 2; n.leave(true); n.lobby = { id: rid(5), host: me, name: clean(name, 24) || `${n.profile.name || 'Wizard'}'s field`, private: isPrivate, max: num(max, 2, MAX, MAX) | 0, quick, mode, fill, size }; members = [me]; announce(); emit('lobby', n.lobby); return n.lobby; };
   n.join = (id, host) => new Promise(res => {
     id = String(id || '').toUpperCase().trim(); if (!isId(id)) return res('That code does not look right.'); n.leave(true);
     const done = r => { if (!joining) return; clearInterval(joining.iv); joining = null; res(r); }; let tries = 0; const ask = () => { if (++tries > 12) return done('Nobody answered. That lobby may have closed.'); relay.publish(host ? `${V}/p/${host}` : `${V}/code/${id}`, { k: 'join', id, from: me, t: Date.now(), r: tries }); }; joining = { id, done, iv: setInterval(ask, 400) }; ask();
   });
-  let quickT = 0, tried = new Map();
-  n.quick = () => { n.leave(true); searching = true; tried = new Map(); relay.subscribe(`${V}/lobbies/+`, onLobby); relay.publish(`${V}/who`, { t: Date.now(), r: rid(4) }); quickT = performance.now(); emit('search', true); };
+  let quickT = 0, tried = new Map(), want = null, wantSize = 2;
+  n.quick = (mode = null, size = 2) => { wantSize = size; n.leave(true); searching = true; want = mode; tried = new Map(); relay.subscribe(`${V}/lobbies/+`, onLobby); relay.publish(`${V}/who`, { t: Date.now(), r: rid(4) }); quickT = performance.now(); emit('search', true); };
   n.cancelQuick = () => { searching = false; emit('search', false); if (!watching) relay.unsubscribe(`${V}/lobbies/+`); };
   function matchmake(now) {
     if (joining) return; const alone = n.lobby && n.peers.size === 0; if (n.lobby && !alone) return n.cancelQuick();
-    let best = null; for (const l of n.lobbies.values()) { if (l.n >= l.max || l.host === me || now - l.seen > 1500 || now - (tried.get(l.id) || -1e9) < 6000) continue; if (n.lobby && !(l.n > 1 || !l.quick || l.id < n.lobby.id)) continue; if (!best || l.n > best.n || (l.n === best.n && l.id < best.id)) best = l; }
+    let best = null; for (const l of n.lobbies.values()) { if (l.n >= l.max || (want && l.mode !== want) || (want === 'soul' && l.size !== wantSize) || l.host === me || now - l.seen > 1500 || now - (tried.get(l.id) || -1e9) < 6000) continue; if (n.lobby && !(l.n > 1 || !l.quick || l.id < n.lobby.id)) continue; if (!best || l.n > best.n || (l.n === best.n && l.id < best.id)) best = l; }
     if (best && now - quickT > 250) { tried.set(best.id, now); const keep = searching; const old = n.lobby; n.join(best.id, best.host).then(e => { if (e && keep && !n.lobby) { searching = true; quickT = performance.now(); } else if (!e) n.cancelQuick(); }); searching = keep; return; }
-    if (!n.lobby && now - quickT > 1400) { const s = searching; n.create({ name: `${n.profile.name || 'Wizard'}'s field`, quick: true }); searching = s; }   // nobody waiting: open one and keep looking
+    if (!n.lobby && now - quickT > 1400) { const s = searching; n.create({ name: `${n.profile.name || 'Wizard'}'s field`, quick: true, mode: want || 'free', fill: !!want, size: wantSize }); searching = s; }   // nobody waiting: open one and keep looking
   }
   n.leave = silent => { if (joining) joining.done('cancelled'); if (!n.lobby) return; const L = n.lobby; if (L.host === me && members.length < 2) announce(true); send({ k: 'bye' }); for (const p of [...n.peers.values()]) close(p); n.peers.clear(); relay.unsubscribe(`${V}/code/${L.id}`); if (L.host === me) announce(true); n.lobby = null; members = []; if (!silent) { searching = false; emit('left'); } };
   addEventListener('pagehide', () => n.leave(true));
@@ -49,9 +50,9 @@ export function createNet({ local = false } = {}) {
     if (m.k === 'join') {
       const L = n.lobby; if (!L || L.id !== m.id || L.host !== me) return; const isNew = !members.includes(m.from);
       if (isNew && members.length >= L.max) return relay.publish(`${V}/p/${m.from}`, { k: 'full', from: me, id: L.id });
-      const others = members.filter(x => x !== m.from); if (isNew) members.push(m.from); relay.publish(`${V}/p/${m.from}`, { k: 'welcome', from: me, id: L.id, name: L.name, max: L.max, private: L.private, peers: others, r: rid(3) }); if (isNew) { send({ k: 'members', list: members }); announce(); }
+      const others = members.filter(x => x !== m.from); if (isNew) members.push(m.from); relay.publish(`${V}/p/${m.from}`, { k: 'welcome', from: me, id: L.id, name: L.name, max: L.max, private: L.private, mode: L.mode, size: L.size, fill: L.fill ? 1 : 0, peers: others, r: rid(3) }); if (isNew) { send({ k: 'members', list: members }); announce(); }
     } else if (m.k === 'welcome' && joining && joining.id === m.id && Array.isArray(m.peers)) {
-      const d = joining.done; n.lobby = { id: m.id, host: m.from, name: clean(m.name, 24), max: num(m.max, 2, MAX, MAX) | 0, private: !!m.private }; const ps = m.peers.filter(isId).slice(0, MAX - 1); members = [...ps, me]; d(''); emit('lobby', n.lobby); for (const id of ps) connect(id, true);
+      const d = joining.done; n.lobby = { id: m.id, host: m.from, name: clean(m.name, 24), max: num(m.max, 2, MAX, MAX) | 0, private: !!m.private, mode: MODES.includes(m.mode) ? m.mode : 'free', size: num(m.size, 1, 4, 2) | 0, fill: !!m.fill }; const ps = m.peers.filter(isId).slice(0, MAX - 1); members = [...ps, me]; d(''); emit('lobby', n.lobby); for (const id of ps) connect(id, true);
     } else if (m.k === 'full' && joining?.id === m.id) joining.done('That lobby is full.');
     else if (n.lobby && m.lobby === n.lobby.id) {
       let p = n.peers.get(m.from);
@@ -71,8 +72,8 @@ export function createNet({ local = false } = {}) {
     pc.onicecandidate = e => { if (e.candidate) tell(p, { k: 'ice', c: e.candidate.toJSON() }); }; pc.ontrack = e => { p.stream = new MediaStream([e.track]); emit('voice', p); };
     pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') { if (offer && !p.again) { p.again = 1; pc.restartIce(); pc.createOffer({ iceRestart: true }).then(o => pc.setLocalDescription(o)).then(() => tell(p, { k: 'offer', sdp: pc.localDescription })).catch(bad); } else if (p.again || !offer) setTimeout(() => { if (pc.connectionState === 'failed') drop(p, 'lost'); }, offer ? 0 : 5000); } };
     p.sure.onopen = () => { p.open = true; p.heard = performance.now(); raw(p, { k: 'hello', ...n.profile }); emit('join', p); };
-    p.sure.onmessage = e => { p.heard = performance.now(); if (typeof e.data !== 'string' || e.data.length > 4000) return; let m; try { m = JSON.parse(e.data); } catch { return; } if (m && typeof m === 'object') event(p, m); };
-    p.fast.onmessage = e => { p.heard = performance.now(); if (e.data.byteLength === 27) state(p, new DataView(e.data)); };
+    p.sure.onmessage = e => { p.heard = performance.now(); if (typeof e.data !== 'string' || e.data.length > 90000) return; let m; try { m = JSON.parse(e.data); } catch { return; } if (m && typeof m === 'object') event(p, m); };
+    p.fast.onmessage = e => { p.heard = performance.now(); const d = new DataView(e.data); if (e.data.byteLength === 32) state(p, d); else if (e.data.byteLength > 2 && d.getUint8(0) === 77 && p.id === n.lobby?.host) emit('horde', p, d); };
     if (offer) { pc.addTransceiver('audio', { direction: 'sendrecv' }); attach(p).then(() => pc.setLocalDescription()).then(() => tell(p, { k: 'offer', sdp: pc.localDescription })).catch(bad); }
     return p;
   }
@@ -85,9 +86,12 @@ export function createNet({ local = false } = {}) {
     else if (m.k === 'members') { if (Array.isArray(m.list) && p.id === n.lobby?.host) { members = m.list.filter(isId).slice(0, MAX); if (!members.includes(me)) members.push(me); } }
     else if (m.k === 'bye') drop(p, 'left'); else emit('event', p, m);
   }
-  // ---- movement: 27 bytes, 30 times a second
-  const out = new DataView(new ArrayBuffer(27)); let seq = 0;
-  n.sendState = (x, y, z, yaw, pitch, vx, vy, vz, flags, talk, hp = 100) => { seq = seq + 1 & 65535; lastOut = performance.now(); out.setUint16(0, seq); out.setFloat32(2, x); out.setFloat32(6, y); out.setFloat32(10, z); out.setInt16(14, ((yaw / Math.PI % 2 + 3) % 2 - 1) * 32767); out.setInt16(16, pitch * 20000); out.setInt16(18, vx * 500); out.setInt16(20, vy * 500); out.setInt16(22, vz * 500); out.setUint8(24, flags); out.setUint8(25, talk * 255); out.setUint8(26, hp); for (const p of n.peers.values()) if (p.fast.readyState === 'open' && p.fast.bufferedAmount < 2000) p.fast.send(out.buffer); };
-  function state(p, d) { const s = d.getUint16(0); if (p.seq >= 0 && (s - p.seq & 65535) > 32768) return; p.seq = s; const o = p.buf.length > 20 ? p.buf.shift() : {}; o.t = performance.now(); o.x = num(d.getFloat32(2), -900, 900); o.y = num(d.getFloat32(6), -200, 500); o.z = num(d.getFloat32(10), -900, 900); o.yaw = d.getInt16(14) / 32767 * Math.PI; o.pitch = num(d.getInt16(16) / 20000, -1.5, 1.5); o.vx = num(d.getInt16(18) / 500, -40, 40); o.vy = num(d.getInt16(20) / 500, -40, 40); o.vz = num(d.getInt16(22) / 500, -40, 40); o.flags = d.getUint8(24); o.talk = d.getUint8(25) / 255; o.hp = Math.min(100, d.getUint8(26)); p.buf.push(o); }
+  // ---- movement: 32 bytes per wizard, 30 times a second. Number 0 is the player, the others are copies and bots they run.
+  const out = new DataView(new ArrayBuffer(32)); let seq = 0; const open = p => p.fast.readyState === 'open' && p.fast.bufferedAmount < 6000;
+  n.sendState = (i, b, flags, talk) => { seq = seq + 1 & 65535; lastOut = performance.now(); out.setUint16(0, seq); out.setUint8(2, i); out.setUint8(3, Math.min(255, Math.ceil(b.shield))); out.setFloat32(4, b.pos.x); out.setFloat32(8, b.pos.y); out.setFloat32(12, b.pos.z); out.setInt16(16, ((b.yaw / Math.PI % 2 + 3) % 2 - 1) * 32767); out.setInt16(18, Math.max(-1.6, Math.min(1.6, b.pitch)) * 20000); const v = q => Math.max(-64, Math.min(64, q)) * 500; out.setInt16(20, v(b.vel.x)); out.setInt16(22, v(b.vel.y)); out.setInt16(24, v(b.vel.z)); out.setUint16(26, flags); out.setUint8(28, talk * 255); out.setUint8(29, b.down ? 0 : Math.max(1, Math.min(100, Math.round(b.hp)))); out.setUint16(30, 0); for (const p of n.peers.values()) if (open(p)) p.fast.send(out.buffer); };
+  n.sendRaw = buf => { for (const p of n.peers.values()) if (open(p)) p.fast.send(buf); };
+  const fin = (x, a, b) => Number.isFinite(x) ? Math.max(a, Math.min(b, x)) : 0;
+  function state(p, d) { const i = d.getUint8(2); if (i > 16) return; const A = (p.actors ||= new Map()); let a = A.get(i); if (!a) A.set(i, a = { i, seq: -1, buf: [] }); const q = d.getUint16(0); if (a.seq >= 0 && (q - a.seq & 65535) > 32768) return; a.seq = q; const o = a.buf.length > 20 ? a.buf.shift() : {}; o.t = a.at = performance.now(); o.shield = d.getUint8(3); o.x = fin(d.getFloat32(4), -900, 900); o.y = fin(d.getFloat32(8), -200, 500); o.z = fin(d.getFloat32(12), -900, 900); o.yaw = d.getInt16(16) / 32767 * Math.PI; o.pitch = fin(d.getInt16(18) / 20000, -1.6, 1.6); o.vx = d.getInt16(20) / 500; o.vy = d.getInt16(22) / 500; o.vz = d.getInt16(24) / 500; o.flags = d.getUint16(26); o.talk = d.getUint8(28) / 255; o.hp = Math.min(100, d.getUint8(29)); a.buf.push(o); emit('state', p, a); }
+  n.to = (id, o) => { const p = n.peers.get(id); if (p) raw(p, o); }; n.isHost = () => !n.lobby || n.lobby.host === me; n.announce = announce;
   return n;
 }

@@ -21,16 +21,17 @@ export const QUALITY = [
 ];
 
 const MOTION = /* glsl */`
-struct Move{ vec2 lean; float burn,heat,tramp,gust; };
+struct Move{ vec2 lean; float burn,heat,tramp,gust,frost,bloom; };
+vec2 shockOne(vec4 s,vec2 p){ vec2 d=p-s.xy; float r=length(d), e=(r-s.z*24.)/2.6; return d/max(r,.1)*(exp(-e*e)*max(s.w,0.)*exp(-s.z*1.1)); }
 Move moveAt(vec2 p,float h1,bool near){
   Move m; m.gust=gustAt(p);
   m.lean=WIND*(.10+m.gust*.62);
   float fl=sin(uTime*(2.6+h1*2.2)+h1*40.+dot(p,WIND)*.9)*(.05+.10*m.gust); m.lean+=vec2(WIND.y,-WIND.x)*fl+WIND*fl*.6;
-  m.burn=0.;m.heat=0.;m.tramp=0.;
+  m.burn=0.;m.heat=0.;m.tramp=0.;m.frost=0.;m.bloom=0.;
   vec2 u=(p-uWin.xy)*uWin.z; vec2 e=min(u,1.-u); float in_=clamp(min(e.x,e.y)*14.,0.,1.);
-  if(in_>0.){ vec4 b=textureLod(uSimB,u,0.); m.burn=b.x*in_;m.heat=b.y*in_;m.tramp=b.z*in_;
+  if(in_>0.){ vec4 b=textureLod(uSimB,u,0.); m.burn=b.x*in_;m.heat=max(b.y,0.)*in_;m.frost=max(-b.y,0.)*in_;m.tramp=max(b.z,0.)*in_;m.bloom=max(-b.z,0.)*in_;
     vec4 a=textureLod(uSimA,u,0.); m.lean+=a.xy*in_*1.25; }
-  if(in_<1.) for(int i=0;i<3;i++){ vec4 s=uShock[i]; if(s.w<=0.) continue; vec2 d=p-s.xy; float r=length(d),f=s.z*24.; float k=exp(-pow((r-f)/2.6,2.))*s.w*exp(-s.z*1.1)*(1.-in_); m.lean+=d/max(r,.1)*k; }
+  if(in_<1.) m.lean+=(shockOne(uShock[0],p)+shockOne(uShock[1],p)+shockOne(uShock[2],p))*(1.-in_);
   return m;
 }
 vec3 shadeGrass(vec3 alb,vec3 N,vec3 wp,float t,float ao,float thin,float sh){
@@ -38,7 +39,7 @@ vec3 shadeGrass(vec3 alb,vec3 N,vec3 wp,float t,float ao,float thin,float sh){
   float front=max(nl*.62+.38,0.); float back=pow(max(dot(V,uSunDir),0.),5.);
   vec3 c=alb*(uAmb*ao*(.55+.45*N.y)+uSunCol*sh*ao*front*.62);
   c+=alb*vec3(1.15,1.12,.55)*uSunCol*sh*(back*1.55+.24)*thin*ao;
-  c+=alb*spellLight(wp,N)*ao*2.2+alb*uFlash*vec3(3.2,3.9,5.6)*ao;
+  c+=alb*(spellLight(wp,N)*2.2+lampLight(wp,N,.8)*1.2)*ao+alb*uFlash*vec3(3.2,3.9,5.6)*ao;
   return c;
 }`;
 
@@ -67,7 +68,7 @@ void main(){
   float vis=(uFade.y>0.?smoothstep(uFade.x,uFade.x+uFade.y,d+(h.z-.5)*uFade.y*.6):1.)*(1.-smoothstep(uFade.z-uFade.w,uFade.z,d+(g.x-.5)*uFade.w*.5));
   vC=vec3(0.); vS=vec2(0.);
   if(vis<=.02){ gl_Position=vec4(0.,0.,2.,1.); return; }
-  vec4 te=terrain(p); vec3 root=vec3(p.x,te.x,p.y); vec3 Ng=normalize(vec3(-te.y,1.,-te.z));
+  vec4 te=terrain(p); float soil=te.w; if(soil>.34+.5*fract(h.z*5.7+g.z*3.1)){ gl_Position=vec4(0.,0.,2.,1.); return; } vec3 root=vec3(p.x,te.x,p.y); vec3 Ng=normalize(vec3(-te.y,1.,-te.z));
 #if BAND<2
   const float l1=0., l2=0.;
 #elif BAND==2
@@ -76,8 +77,8 @@ void main(){
   const float l1=2., l2=4.5;
 #endif
   vec4 N1=textureLod(uNoise,p/74.,l1), N2=textureLod(uNoise,p/19.,l2);
-  float sh=cloudShade(p);
-  Move m=moveAt(p,h.z,BAND<2);
+  float sh=cloudShade(p)*sunHard(root+vec3(0.,.16+.3*h.z,0.)), gao=groundAt(p).x;
+  Move m=moveAt(p,h.z,BAND<2); m.lean*=1.-.75*m.frost;
   float tall=mix(.34,.80,smoothstep(.3,.7,N1.b))*mix(.72,1.18,ch.z)*mix(.70,1.16,g.y);
   float seed=step(.955,g.z)*float(BAND<2)*step(.25,N2.b);
   tall*=1.+seed*.42;
@@ -89,7 +90,7 @@ void main(){
 #elif BAND==3
   tall*=1.12;
 #endif
-  tall*=sqrt(vis);
+  tall*=sqrt(vis)*(1.-.75*soil)*(1.+.22*m.bloom);
   float fa=(h.x*2.+ch.x*1.2)*6.2832; vec2 face=vec2(cos(fa),sin(fa));
   vec2 lean=face*mix(.16,.62,g.x)*(1.-seed*.6)+(p-cc)*.5+m.lean;
   float la=length(lean); vec2 ld=lean/max(la,1e-3);
@@ -122,8 +123,9 @@ void main(){
   alb*=1.+m.gust*.42*t;
   alb=mix(alb,mix(vec3(.13,.085,.030),vec3(.022,.016,.010),smoothstep(.55,1.,t)),singe*smoothstep(.05,.7,t)*.92);
   alb=mix(alb,vec3(.013,.0105,.009)*(1.+h.x),charred*.97);
+  alb=mix(alb,alb*vec3(1.05,1.5,.9),m.bloom*.55); alb=mix(alb,vec3(.42,.50,.58)*(.55+.45*t)*(.85+.3*h.x),m.frost*(1.-charred)*smoothstep(-.1,.5,t+h.y*.3-.1)*.9);
   float dens=smoothstep(3.,40.,d);
-  float ao=mix(mix(.10,1.,smoothstep(0.,.85,t)),mix(.42,1.,t),dens); ao=mix(ao,.95,max(m.tramp*.75,charred*.8));
+  float ao=mix(mix(.10,1.,smoothstep(0.,.85,t)),mix(.42,1.,t),dens); ao=mix(ao,.95,max(m.tramp*.75,charred*.8))*gao;
   vec3 c=shadeGrass(alb,N,pos,t,ao,mix(t,.7,m.tramp)*(1.-charred),sh);
   // glossy sheen along bent blades
   vec3 V=normalize(uCam-pos), H=normalize(V+uSunDir); float sp=pow(max(dot(nb,H),0.),22.)*(1.-charred); c+=uSunCol*sh*sp*.09*t*(1.-dens*.7);
@@ -137,7 +139,7 @@ void main(){
   float fd=smoothstep(38.,92.,d);
 #endif
   if(fd>0.){ vec3 cc=canopyLit(canopy(textureLod(uNoise,p/74.,2.),textureLod(uNoise,p/19.,4.5),textureLod(uNoise,p/330.,0.).r,smoothstep(160.,520.,d),.5,m.gust)*mix(.80+.40*t,1.,smoothstep(50.,140.,d)),Ng,(root-uCam)/max(length(root-uCam),.01),sh);
-    cc=mix(cc,c,smoothstep(.05,.3,m.burn+m.heat)); c=mix(c,cc+spellLight(pos,Ng)*alb*2.,fd); }
+    cc=mix(cc,c,smoothstep(.05,.3,m.burn+m.heat+m.frost+m.bloom)); c=mix(c,cc+spellLight(pos,Ng)*alb*2.,fd); }
 #endif
   vC=applyFog(c,pos); vS=vec2(sd,smoothstep(.0018,.0070,w/max(d,.3)));   // the rib only shows on blades a few pixels wide
   gl_Position=uVP*vec4(pos,1.);
@@ -161,10 +163,10 @@ void main(){
   float d=length(p-uCam.xz);
   float keep=step(h.z,smoothstep(.50,.72,N2.g)*.95+.03), far=1.-smoothstep(uFade.z-uFade.w,uFade.z,d);
   Move m=moveAt(p,h.z,true);
-  keep*=step(m.burn,.25);
+  keep=max(keep,step(h.z,m.bloom*.9)); keep*=step(m.burn,.25);
   vC=vec3(0.);
   if(keep*far<=.02){ gl_Position=vec4(0.,0.,2.,1.); return; }
-  vec4 te=terrain(p); float tall=mix(.34,.80,smoothstep(.3,.7,N1.b))*mix(.82,1.14,g.y)*mix(1.,.3,m.tramp);
+  vec4 te=terrain(p); if(te.w>.3){ gl_Position=vec4(0.,0.,2.,1.); return; } float tall=mix(.34,.80,smoothstep(.3,.7,N1.b))*mix(.82,1.14,g.y)*mix(1.,.3,m.tramp);
   vec2 lean=m.lean+(g.xz-.5)*.5; float la=length(lean); vec2 ld=lean/max(la,1e-3); float a=clamp(la,.05,1.9);
   float th=part<0.?a*position.y:a; float x=(1.-cos(th))/a,y=sin(th)/a;
   vec3 pos=vec3(p.x,te.x,p.y)+vec3(ld.x*x,y,ld.y*x)*tall;
@@ -174,7 +176,7 @@ void main(){
   vec3 pet=kind>.55?vec3(.82,.80,.72):kind>.46?vec3(.86,.55,.06):vec3(.30,.20,.66);
   if(part<0.){ pos+=rt*position.x*.0035*(1.+d*.12); col=vec3(.07,.10,.03); }
   else { float ca=cos(h.y*6.28),sa=sin(h.y*6.28); vec2 q=vec2(position.x*ca-position.z*sa,position.x*sa+position.z*ca); pos+=(rt*q.x+fw*q.y+up*position.y)*s; col=part>.5?(kind>.55?vec3(.75,.42,.03):vec3(.35,.18,.03)):pet*(.75+.25*length(position.xz)); }
-  float sh=cloudShade(p);
+  float sh=cloudShade(p)*sunHard(pos+vec3(0.,.05,0.));
   vec3 c=shadeGrass(col,up,pos,1.,1.,part<0.?.3:.55,sh);
   vC=applyFog(c,pos); gl_Position=uVP*vec4(pos,1.);
 }`;
