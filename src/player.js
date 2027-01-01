@@ -5,8 +5,11 @@ export function createPlayer({ camera, height, onStep }) {
   const p = { pos: new THREE.Vector3(0, 0, 0), vel: new THREE.Vector3(), yaw: 0, pitch: -.04, onGround: true, landing: 0, speed: 0, bob: 0, lookX: 0, lookY: 0, sens: 1, trauma: 0, fovKick: 0, enabled: false };
   const keys = {}, EYE = 1.68; p.pos.y = height(0, 0);
   let roll = 0, dip = 0, dipV = 0, fov = 58, step = 0, sway = 0, kickP = 0, kickV = 0, smoothY = p.pos.y, t = 0;
-  addEventListener('keydown', e => { keys[e.code] = 1; if (p.enabled && e.code === 'Space') e.preventDefault(); });
-  addEventListener('keyup', e => { keys[e.code] = 0; }); addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
+  // a key only counts from a fresh press in a focused window, and everything lets go when you leave it (Alt+Tab used to leave keys stuck)
+  p.release = () => { for (const k in keys) keys[k] = 0; };
+  addEventListener('keydown', e => { if (e.altKey || e.metaKey || e.key === 'Alt' || !document.hasFocus()) { p.release(); return; } if (!e.repeat) keys[e.code] = 1; if (p.enabled && e.code === 'Space') e.preventDefault(); });
+  addEventListener('keyup', e => { keys[e.code] = 0; if (e.key === 'Alt') p.release(); });
+  for (const ev of ['blur', 'focus', 'pagehide']) addEventListener(ev, p.release); for (const ev of ['visibilitychange', 'pointerlockchange']) document.addEventListener(ev, p.release);
   p.look = (dx, dy) => { const s = .0021 * p.sens; p.yaw -= dx * s; p.pitch = Math.max(-1.45, Math.min(1.45, p.pitch - dy * s)); p.lookX += dx * s; p.lookY += dy * s; };
   p.shake = a => { p.trauma = Math.min(1, p.trauma + a); }; p.kick = (pitch, f = 0) => { kickV += pitch; p.fovKick += f; };
   p.push = (x, y, z) => { p.vel.x += x; p.vel.y = Math.max(p.vel.y, 0) + y; p.vel.z += z; p.onGround = false; p.pos.y += .03; };
