@@ -37,7 +37,7 @@ const view = { ready: false, scene: new THREE.Scene(), fxScene: new THREE.Scene(
 const post = createPost({ renderer, quality: perf.quality, mobile: TOUCH });
 const net = createNet({ local: Q.has('local') }), players = createPlayers({ world, avatars, audio, net, camera });
 let stepN = 0;
-const player = createPlayer({ camera, height: world.height, onStep: (k, land) => { if (!audio.ready || (!land && ++stepN % 2)) return; audio.play('step', { gain: (land ? audio.MIX.land : audio.MIX.step) * Math.min(1.1, k), rate: land ? .8 : 1, vary: .12 }); } });
+const player = createPlayer({ camera, height: world.height, onStep: (k, land) => { if (audio.ready) audio.step('grass', k, land); } });
 // face the sun, a little to one side: the best first look
 player.yaw = Math.atan2(-world.sunDir.x, -world.sunDir.z) + .42;
 const spells = createSpells({ world, view, camera, audio, player, post });

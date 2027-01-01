@@ -24,7 +24,7 @@ export function createPlayer({ camera, height, onStep }) {
     const g = height(p.pos.x, p.pos.z); p.landing = damp(p.landing, 0, 6, dt);
     if (p.pos.y <= g || (p.onGround && p.pos.y - g < .25 && p.vel.y <= 0)) { if (!p.onGround) { const h = Math.min(1, -p.vel.y / 9); dipV -= 1.9 * h; p.landing = h; onStep(1 + h, true); } p.pos.y = g; p.vel.y = 0; p.onGround = true; } else if (p.pos.y - g > .25) p.onGround = false;
     p.speed = Math.hypot(p.vel.x, p.vel.z); const mv = p.onGround ? Math.min(1, p.speed / 4.1) : 0; sway = damp(sway, mv, 7, dt);
-    p.bob += dt * (p.onGround ? p.speed * (run ? 1.02 : 1.36) : 0);          // one step per PI
+    p.bob += dt * (p.onGround ? Math.min(10.4, p.speed * .74 + 4.7 * Math.min(1, p.speed / 1.2)) : 0);          // one step per PI: about 2.5 a second walking, 3.3 running
     const st = Math.floor(p.bob / Math.PI + .5); if (st !== step) { step = st; if (mv > .25) onStep(Math.min(1.5, p.speed / 4.1), false); }
     dipV += (-dip * 130 - dipV * 15) * dt; dip += dipV * dt; kickV += (-kickP * 150 - kickV * 17) * dt; kickP += kickV * dt;
     roll = damp(roll, -(p.vel.x * c - p.vel.z * s) * .0052 - p.lookX / Math.max(dt, .002) * .0035, 7, dt);
