@@ -2,7 +2,7 @@ console.log = () => {};
 // Runs the spell listener off the main thread so it can never cost a frame.
 import { initEars, createOnlineRecognizer, OnlineRecognizerTypes, createOnlineRecognizerConfig } from '../vendor/ears/ears.js';
 import { loadData } from '../vendor/ears/preloader.js';
-import { createEar } from './ear.js';
+import { createEar } from './ear.js?5184df25';
 let ear = null, open = 0, rate = 48000, mode = 'hold', bar = 1;
 self.onmessage = async ({ data: m }) => {
   try {

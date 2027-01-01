@@ -1,14 +1,15 @@
 // The lay of the land: where things stand, and how the ground is shaped for them. Pure data and maths, no engine.
 export const WL = -11.6;                                           // level of the lake and the river
 export const LAKE = { x: 112, z: 38, rx: 30, rz: 25 }, POND = { x: -127, z: -33, rx: 14, rz: 12 };
-export const CASTLE = { x: -38, z: -102, y: -7.4 }, VILLAGE = { x: -92, z: 24, y: -7.6, r: 29 }, TOWER = { x: 72.5, z: -84, y: -6.0 }, WOOD = { x: 6, z: 112, r: 36 }, STONES = { x: -54, z: -16, r: 7.5 }, FLAG = { x: 25, z: 17 };
+export const CASTLE = { x: -38, z: -102, y: -7.4 }, CASTLE2 = { x: -10, z: 60, y: 1 }, VILLAGE = { x: -92, z: 24, y: -7.6, r: 29 }, TOWER = { x: 72.5, z: -84, y: -6.0 }, WOOD = { x: 6, z: 112, r: 36 }, STONES = { x: -54, z: -16, r: 7.5 }, FLAG = { x: 25, z: 17 };
 export const BRIDGE = { x: -32, z: -56.2, yaw: 0, half: 9.5 }, FOOT = { x: 58, z: -44.6, yaw: -.38, half: 8 }, JETTY = { x: 82.5, z: 36, len: 11 };
 const RIVER_K = [[96, 20], [99, 2], [95, -16], [82, -33], [58, -44.5], [26, -52], [-4, -57], [-32, -56], [-60, -50], [-88, -41], [-112, -36], [-127, -33]];
 export const PATHS = [
   [[-4, -24], [-12, -36], [-26, -44], [-31, -50]], [[-32, -63], [-33, -72], [-36, -82], [-37, -96]],     // to the castle
   [[22, -14], [38, -26], [52, -36], [55, -38.5]], [[61, -51], [67, -62], [72.5, -72], [72.5, -78]],           // to the wizard's tower
   [[-22, 4], [-44, 4], [-62, 12], [-74, 20], [-92, 24]], [[-92, 24], [-100, 12]], [[-92, 24], [-88, 40]],  // to the village
-  [[24, 6], [46, 20], [66, 32], [81, 36]], [[2, 24], [6, 48], [2, 70], [6, 92]], [[-58, 8], [-56, -4], [-54, -12]],
+  [[24, 6], [46, 20], [66, 32], [81, 36]], [[5, 25], [13, 35], [20.5, 47], [23.5, 62], [20.5, 78], [9, 93]], [[-58, 8], [-56, -4], [-54, -12]],
+  [[-3, 23], [-5.5, 30], [-9, 39], [-10, 47], [-9, 54]],                                              // to the second castle
 ];
 function smooth(pts, step) { const o = []; for (let i = 0; i < pts.length - 1; i++) { const a = pts[Math.max(0, i - 1)], b = pts[i], c = pts[i + 1], d = pts[Math.min(pts.length - 1, i + 2)], n = Math.max(1, Math.ceil(Math.hypot(c[0] - b[0], c[1] - b[1]) / step)); for (let k = 0; k < n; k++) { const t = k / n, t2 = t * t, t3 = t2 * t, f = j => .5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t2 + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t3); o.push([f(0), f(1)]); } } o.push(pts[pts.length - 1].slice()); return o; }
 export const RIVER = smooth(RIVER_K, 5), HW = 4.6;
@@ -20,7 +21,7 @@ const wob = (x, z) => Math.sin(x * .31 + z * .17) * .5 + Math.sin(z * .43 - x * 
 const ell = (x, z, e, k) => { const dx = (x - e.x) / e.rx, dz = (z - e.z) / e.rz, r = Math.sqrt(dx * dx + dz * dz); return (r - 1) * Math.min(e.rx, e.rz) + wob(x * k, z * k) * 1.1; };   // metres outside the shore
 // how deep or high the ground is at a distance d outside the water's edge
 const bank = d => d < 0 ? WL - 1.12 * (1 - Math.pow(1 - Math.min(1, -d / 4.2), 2)) : WL + .9 * (1 - Math.exp(-d / 2.4));
-const PADS = [{ ...CASTLE, hx: 26, hz: 22.5, f: 17 }, { ...VILLAGE, hx: 0, hz: 0, r: VILLAGE.r, f: 20 }, { ...TOWER, hx: 0, hz: 0, r: 9, f: 15 }];
+const PADS = [{ ...CASTLE, hx: 26, hz: 22.5, f: 17 }, { ...CASTLE2, hx: 26, hz: 22.5, f: 17 }, { ...VILLAGE, hx: 0, hz: 0, r: VILLAGE.r, f: 20 }, { ...TOWER, hx: 0, hz: 0, r: 9, f: 15 }];
 const padD = (p, x, z) => { const dx = Math.max(0, Math.abs(x - p.x) - p.hx), dz = Math.max(0, Math.abs(z - p.z) - p.hz); return Math.max(0, Math.sqrt(dx * dx + dz * dz) - (p.r || 0)); };
 // runs f(x, z, index) over the samples inside a rectangle
 const boxer = (n, tx) => (x0, z0, x1, z1, f) => { const i0 = Math.max(0, Math.ceil((x0 + 512) / tx)), i1 = Math.min(n - 1, Math.floor((x1 + 512) / tx)), j0 = Math.max(0, Math.ceil((z0 + 512) / tx)), j1 = Math.min(n - 1, Math.floor((z1 + 512) / tx)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) f(i * tx - 512, j * tx - 512, j * n + i); };
@@ -37,7 +38,7 @@ export function shapeLand(H, n, tx) {
   // paths: worn into the ground
   for (const L of PATHL) for (let i = 0; i < L.length - 1; i++) { const a = L[i], b = L[i + 1]; box(Math.min(a[0], b[0]) - 3, Math.min(a[1], b[1]) - 3, Math.max(a[0], b[0]) + 3, Math.max(a[1], b[1]) + 3, (x, z, k) => { const d = Math.sqrt(segD(x, z, a, b)) + wob(x * 2.1, z * 2.1) * .28, v = (1 - ss(.75, 1.9, d)) * .86; if (v > bare[k]) bare[k] = v; }); }
   // yards
-  for (const [x0, z0, r, v] of [[VILLAGE.x, VILLAGE.z, 9, .8], [CASTLE.x, CASTLE.z, 17, .55], [CASTLE.x + 2, CASTLE.z + 27, 6, .6], [TOWER.x, TOWER.z, 8, .55], [STONES.x, STONES.z, 5, .5], [FLAG.x, FLAG.z, 2.6, .7]]) box(x0 - r * 1.6, z0 - r * 1.6, x0 + r * 1.6, z0 + r * 1.6, (x, z, k) => { const d = Math.hypot(x - x0, z - z0) / r + wob(x * 1.3, z * 1.3) * .22, w = (1 - ss(.45, 1.25, d)) * v; if (w > bare[k]) bare[k] = w; });
+  for (const [x0, z0, r, v] of [[VILLAGE.x, VILLAGE.z, 9, .8], [CASTLE.x, CASTLE.z, 17, .55], [CASTLE.x + 2, CASTLE.z + 27, 6, .6], [CASTLE2.x, CASTLE2.z, 17, .55], [CASTLE2.x + 2, CASTLE2.z - 27, 6, .6], [TOWER.x, TOWER.z, 8, .55], [STONES.x, STONES.z, 5, .5], [FLAG.x, FLAG.z, 2.6, .7]]) box(x0 - r * 1.6, z0 - r * 1.6, x0 + r * 1.6, z0 + r * 1.6, (x, z, k) => { const d = Math.hypot(x - x0, z - z0) / r + wob(x * 1.3, z * 1.3) * .22, w = (1 - ss(.45, 1.25, d)) * v; if (w > bare[k]) bare[k] = w; });
   return bare;
 }
 export function stampFeet(bare, n, tx, feet) { const box = boxer(n, tx);

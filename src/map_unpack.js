@@ -1,5 +1,5 @@
 // Opens the baked map file (see tools/map/bake.mjs). Runs in a worker, or right here where workers are not to be had.
-import { WL } from './map_land.js';
+import { WL } from './map_land.js?2cce4f61';
 const KIND = { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Float32Array };
 const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
 const half = (v) => { f32[0] = v; const b = u32[0], e = (b >>> 23 & 255) - 112; return e <= 0 ? 0 : (b >>> 16 & 32768) | e << 10 | (b >>> 13 & 1023); };
@@ -9,6 +9,7 @@ export async function unpack(url) {
   const n = new DataView(raw).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 8, n))), start = 8 + n + (4 - n % 4) % 4, out = {};
   for (const [name, type, per, off, len] of head.table) { const K = KIND[type], st = per * K.BYTES_PER_ELEMENT, m = len / st, src = new Uint8Array(raw, start + off, len), b = new Uint8Array(len); for (let s = 0, k = 0; s < st; s++) for (let i = 0, o = s; i < m; i++, o += st) b[o] = src[k++]; out[name] = new K(b.buffer); }
   for (const k of ['mI', 'gI']) { const a = out[k]; for (let i = 0, p = 0; i < a.length; i++) { const v = a[i]; a[i] = p = p + (v >>> 1 ^ -(v & 1)) | 0; } }
+  for (const k of ['bPos', 'mP']) { const q = out[k], box = out[k + 'X'], n = q.length / 3, P = out[k] = new Float32Array(n * 3); for (let i = 0, x = 0, y = 0, z = 0; i < n; i++) { const b = (i >> 8) * 6, o = i * 3; if (!(i & 255)) x = y = z = 0; x = x + (q[o] >>> 1 ^ -(q[o] & 1)) & 65535; y = y + (q[o + 1] >>> 1 ^ -(q[o + 1] & 1)) & 65535; z = z + (q[o + 2] >>> 1 ^ -(q[o + 2] & 1)) & 65535; P[o] = box[b] + x * box[b + 3]; P[o + 1] = box[b + 1] + y * box[b + 4]; P[o + 2] = box[b + 2] + z * box[b + 5]; } delete out[k + 'X']; }
   // heights: every sample was stored as the difference to what its neighbours suggest
   const h = out.H, N = Math.sqrt(h.length), H = new Float32Array(N * N), bare = out.bare, tex = new Uint16Array(N * N * 4); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const k = j * N + i; h[k] += i && j ? h[k - 1] + h[k - N] - h[k - N - 1] : i ? h[k - 1] : j ? h[k - N] : 0; H[k] = h[k] / 200; }
   for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++, k++) { tex[k * 4] = half(H[k]); tex[k * 4 + 1] = half((H[i < N - 1 ? k + 1 : k] - H[i ? k - 1 : k]) * .5); tex[k * 4 + 2] = half((H[j < N - 1 ? k + N : k] - H[j ? k - N : k]) * .5); const b = i > 255 && i < 768 && j > 255 && j < 768 ? bare[(j - 256) * 512 + i - 256] : 0; if (b) tex[k * 4 + 3] = half(b / 255); }

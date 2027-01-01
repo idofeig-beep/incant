@@ -1,6 +1,6 @@
 // The listener itself: sound in, spell out. Runs inside voice-worker.js (and in the tests).
 // The speech model writes down the sounds it hears; spell-match.js decides which spell name they are closest to.
-import { createMatcher, sounds } from './spell-match.js';
+import { createMatcher, sounds } from './spell-match.js?f6c95363';
 const level = (p, pk, mx, dec) => { let m = 0; for (let i = 0; i < p.length; i++) { const x = p[i]; if (x !== x) p[i] = 0; else if (x > m) m = x; else if (-x > m) m = -x; } pk = Math.max(m, pk * dec, .003); const g = Math.min(mx, .5 / pk); for (let i = 0; i < p.length; i++) { const v = p[i] * g; p[i] = v > 1 ? 1 : v < -1 ? -1 : v; } return [pk, m]; };   // quiet talkers up, shouting down
 let G0 = [40, .985], G1 = [12, .985]; export const tune = (a, b) => { G0 = a; G1 = b; };   // how far quiet talkers are raised, and how fast that lets go
 export function createEar({ recognizer, spells, rate = 48000, emit }) {

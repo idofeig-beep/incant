@@ -1,5 +1,5 @@
 // Ways around walls for monsters and bots: a field of distances per target, filled a little every frame.
-export function createNav({ phys, height, WL, slots = 9, baked = null }) {
+export function createNav({ phys, height, WL, slots = 10, baked = null }) {
   const C = 1, N = 320, O = N * C / 2, cost = new Uint8Array(N * N), INF = 65535, T = Array.from({ length: slots }, () => ({ x: 0, z: 0, on: false, a: new Uint16Array(N * N).fill(INF), b: new Uint16Array(N * N).fill(INF), ready: false, want: false }));
   const cell = (x, z) => { const i = Math.floor((x + O) / C), j = Math.floor((z + O) / C); return i < 1 || j < 1 || i >= N - 1 || j >= N - 1 ? -1 : j * N + i; };
   const test = (i, j) => { const k = j * N + i, x = (i + .5) * C - O, z = (j + .5) * C - O; if (i < 1 || j < 1 || i >= N - 1 || j >= N - 1) { cost[k] = 0; return; } const y = phys.floor(x, z, height(x, z)); const ok = phys.fits(x, y, z, .41, 1.7); cost[k] = ok ? (y < WL - .3 ? 3 : 1) : 0; };
