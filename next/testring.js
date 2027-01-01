@@ -1,0 +1,8 @@
+// The glowing ring that shows where a playtest bot always aims.
+import * as THREE from 'three';
+export function createWondersRing(world, color) { const H = world.height;   // a low curtain of light, so it can be seen over the grass
+    const n = 72, g = new THREE.BufferGeometry(), P = new Float32Array(n * 2 * 3 + 6), U = new Float32Array(n * 2 * 2 + 4), I = []; for (let i = 0; i <= n; i++) { U[i * 4] = U[i * 4 + 2] = i / n; U[i * 4 + 3] = 1; if (i < n) { const a = i * 2; I.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); g.setIndex(I);
+    const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { uC: { value: new THREE.Vector3(...color) }, uT: { value: 0 }, uP: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+      vertexShader: 'varying vec2 q; void main(){ q=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'uniform vec3 uC; uniform float uT,uP; varying vec2 q; void main(){ float h=clamp(1.-q.y,0.,1.), w=.75+.25*sin(q.x*50.3+uT*1.4)*sin(q.x*31.4-uT*.9); gl_FragColor=vec4(uC*(pow(h,2.6)*.42*w+smoothstep(.9,1.,h)*.5)*(.55+uP*1.2),0.); }' })); m.frustumCulled = false; m.visible = false; m.renderOrder = 24; world.scene.add(m);
+    m.userData.put = (x, z) => { for (let i = 0; i <= n; i++) { const a = i / n * 6.28318, px = x + Math.cos(a) * 1.15, pz = z + Math.sin(a) * 1.15, y = H(px, pz); P.set([px, y + .12, pz, px, y + .95, pz], i * 6); } g.attributes.position.needsUpdate = true; }; return m; }
