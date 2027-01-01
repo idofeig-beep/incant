@@ -134,7 +134,9 @@ function frame(now) {
   fpsN++; if (now - fpsT > 500) { if (sf.checked) $('fps').textContent = `${Math.round(fpsN * 1000 / (now - fpsT))} fps` + (perf.gpuMs ? `\nGPU ${perf.gpuMs.toFixed(1)} ms` : ''); fpsN = 0; fpsT = now; worst = 0; }
 }
 // compile everything and run each spell once out of sight, so the first real cast never stutters
-await renderer.compileAsync(world.scene, camera); await renderer.compileAsync(view.scene, view.camera); await renderer.compileAsync(view.fxScene, view.camera);
+go.textContent = 'Preparing the field…';
+{ const hidden = [], scenes = [[view.scene, view.camera], [world.scene, camera], [view.fxScene, view.camera]]; for (const [sc] of scenes) sc.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+  player.update(.001); renderer.setRenderTarget(post.target); await Promise.all(scenes.map(([sc, c]) => renderer.compileAsync(sc, c))); simulate(.004); for (const o of hidden) o.visible = true; draw(.004); for (const o of hidden) o.visible = false; }
 window.__game = { net, players, avatars, menu, self, look, enter, place, setPlaying, world, view, post, player, spells, audio, voice, camera, renderer, perf, simulate, draw, heard, hold(v) { playing = true; hold(v); playing = false; }, get time() { return time; } };
 if (TEST) { $('menu').style.display = Q.has('menu') ? '' : 'none'; entered = !Q.has('menu'); menu.screen = entered ? 'play' : 'home'; menu.ready(); window.__ready = true; }
 else { const wait = () => { if (!audio.ready) return setTimeout(wait, 100); menu.ready(); menu.note((net.profile.name ? '' : 'Open “Your wizard” to pick your name and robes. ') + 'Headphones work best. Lightning makes bright flashes.'); const j = Q.get('join'); if (j) { menu.go('find'); $('jcode').value = j.slice(0, 5); } }; wait(); requestAnimationFrame(t => { last = t; frame(t); }); }
