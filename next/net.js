@@ -14,9 +14,9 @@ export function createNet({ local = false } = {}) {
   relay.subscribe(`${V}/p/${me}`, signal);
 
   // ---- the live lobby list
-  const onLobby = m => { if (!isId(m.id) || !isId(m.host) || m.v !== version) return; if (m.gone) { if (n.lobbies.get(m.id)?.host === m.host) { n.lobbies.delete(m.id); emit('lobbies'); } return; } const o = n.lobbies.get(m.id), l = { id: m.id, host: m.host, name: clean(m.name, 24) || 'Unnamed', n: num(m.n, 1, MAX, 1) | 0, max: num(m.max, 2, MAX, MAX) | 0, quick: !!m.quick, mode: MODES.includes(m.mode) ? m.mode : 'free', on: !!m.on, seen: performance.now() }; n.lobbies.set(m.id, l); if (n.lobbies.size > 200) n.lobbies.delete(n.lobbies.keys().next().value); if (!o || o.n !== l.n || o.name !== l.name || o.mode !== l.mode || o.on !== l.on) emit('lobbies'); };
+  const onLobby = m => { if (!isId(m.id) || !isId(m.host) || m.v !== version) return; if (m.gone) { if (n.lobbies.get(m.id)?.host === m.host) { n.lobbies.delete(m.id); emit('lobbies'); } return; } const o = n.lobbies.get(m.id), l = { id: m.id, host: m.host, name: clean(m.name, 24) || 'Unnamed', n: num(m.n, 1, MAX, 1) | 0, max: num(m.max, 2, MAX, MAX) | 0, quick: !!m.quick, mode: MODES.includes(m.mode) ? m.mode : 'free', size: num(m.size, 1, 4, 2) | 0, on: !!m.on, seen: performance.now() }; n.lobbies.set(m.id, l); if (n.lobbies.size > 200) n.lobbies.delete(n.lobbies.keys().next().value); if (!o || o.n !== l.n || o.name !== l.name || o.mode !== l.mode || o.on !== l.on) emit('lobbies'); };
   n.watch = on => { if (on === watching) return; watching = on; if (on) { relay.subscribe(`${V}/lobbies/+`, onLobby); relay.publish(`${V}/who`, { t: Date.now(), r: rid(4) }); } else if (!searching) relay.unsubscribe(`${V}/lobbies/+`); };
-  const announce = (gone = false) => { const L = n.lobby; if (L && L.host === me && !L.private) relay.publish(`${V}/lobbies/${L.id}`, gone ? { v: version, id: L.id, host: me, gone: 1, t: Date.now() } : { v: version, id: L.id, host: me, name: L.name, n: members.length, max: L.max, quick: L.quick ? 1 : 0, mode: L.mode, on: L.on ? 1 : 0, t: Date.now() }); };
+  const announce = (gone = false) => { const L = n.lobby; if (L && L.host === me && !L.private) relay.publish(`${V}/lobbies/${L.id}`, gone ? { v: version, id: L.id, host: me, gone: 1, t: Date.now() } : { v: version, id: L.id, host: me, name: L.name, n: members.length, max: L.max, quick: L.quick ? 1 : 0, mode: L.mode, size: L.size, on: L.on ? 1 : 0, t: Date.now() }); };
   // hosts answer at once when someone opens the list, and repeat twice a second
   relay.subscribe(`${V}/who`, () => setTimeout(announce, Math.random() * 60));
   setInterval(() => {   // matchmaking heart: four checks a second
@@ -27,19 +27,19 @@ export function createNet({ local = false } = {}) {
   }, 250);
 
   // ---- create / join / quick join
-  n.create = ({ name, isPrivate = false, max = MAX, quick = false, mode = 'free', fill = false } = {}) => { n.leave(true); n.lobby = { id: rid(5), host: me, name: clean(name, 24) || `${n.profile.name || 'Wizard'}'s field`, private: isPrivate, max: num(max, 2, MAX, MAX) | 0, quick, mode, fill }; members = [me]; announce(); emit('lobby', n.lobby); return n.lobby; };
+  n.create = ({ name, isPrivate = false, max = MAX, quick = false, mode = 'free', fill = false, size = 2 } = {}) => { if (mode === 'soul') max = size * 2; n.leave(true); n.lobby = { id: rid(5), host: me, name: clean(name, 24) || `${n.profile.name || 'Wizard'}'s field`, private: isPrivate, max: num(max, 2, MAX, MAX) | 0, quick, mode, fill, size }; members = [me]; announce(); emit('lobby', n.lobby); return n.lobby; };
   n.join = (id, host) => new Promise(res => {
     id = String(id || '').toUpperCase().trim(); if (!isId(id)) return res('That code does not look right.'); n.leave(true);
     const done = r => { if (!joining) return; clearInterval(joining.iv); joining = null; res(r); }; let tries = 0; const ask = () => { if (++tries > 12) return done('Nobody answered. That lobby may have closed.'); relay.publish(host ? `${V}/p/${host}` : `${V}/code/${id}`, { k: 'join', id, from: me, t: Date.now(), r: tries }); }; joining = { id, done, iv: setInterval(ask, 400) }; ask();
   });
-  let quickT = 0, tried = new Map(), want = null;
-  n.quick = (mode = null) => { n.leave(true); searching = true; want = mode; tried = new Map(); relay.subscribe(`${V}/lobbies/+`, onLobby); relay.publish(`${V}/who`, { t: Date.now(), r: rid(4) }); quickT = performance.now(); emit('search', true); };
+  let quickT = 0, tried = new Map(), want = null, wantSize = 2;
+  n.quick = (mode = null, size = 2) => { wantSize = size; n.leave(true); searching = true; want = mode; tried = new Map(); relay.subscribe(`${V}/lobbies/+`, onLobby); relay.publish(`${V}/who`, { t: Date.now(), r: rid(4) }); quickT = performance.now(); emit('search', true); };
   n.cancelQuick = () => { searching = false; emit('search', false); if (!watching) relay.unsubscribe(`${V}/lobbies/+`); };
   function matchmake(now) {
     if (joining) return; const alone = n.lobby && n.peers.size === 0; if (n.lobby && !alone) return n.cancelQuick();
-    let best = null; for (const l of n.lobbies.values()) { if (l.n >= l.max || (want && l.mode !== want) || l.host === me || now - l.seen > 1500 || now - (tried.get(l.id) || -1e9) < 6000) continue; if (n.lobby && !(l.n > 1 || !l.quick || l.id < n.lobby.id)) continue; if (!best || l.n > best.n || (l.n === best.n && l.id < best.id)) best = l; }
+    let best = null; for (const l of n.lobbies.values()) { if (l.n >= l.max || (want && l.mode !== want) || (want === 'soul' && l.size !== wantSize) || l.host === me || now - l.seen > 1500 || now - (tried.get(l.id) || -1e9) < 6000) continue; if (n.lobby && !(l.n > 1 || !l.quick || l.id < n.lobby.id)) continue; if (!best || l.n > best.n || (l.n === best.n && l.id < best.id)) best = l; }
     if (best && now - quickT > 250) { tried.set(best.id, now); const keep = searching; const old = n.lobby; n.join(best.id, best.host).then(e => { if (e && keep && !n.lobby) { searching = true; quickT = performance.now(); } else if (!e) n.cancelQuick(); }); searching = keep; return; }
-    if (!n.lobby && now - quickT > 1400) { const s = searching; n.create({ name: `${n.profile.name || 'Wizard'}'s field`, quick: true, mode: want || 'free', fill: !!want }); searching = s; }   // nobody waiting: open one and keep looking
+    if (!n.lobby && now - quickT > 1400) { const s = searching; n.create({ name: `${n.profile.name || 'Wizard'}'s field`, quick: true, mode: want || 'free', fill: !!want, size: wantSize }); searching = s; }   // nobody waiting: open one and keep looking
   }
   n.leave = silent => { if (joining) joining.done('cancelled'); if (!n.lobby) return; const L = n.lobby; if (L.host === me && members.length < 2) announce(true); send({ k: 'bye' }); for (const p of [...n.peers.values()]) close(p); n.peers.clear(); relay.unsubscribe(`${V}/code/${L.id}`); if (L.host === me) announce(true); n.lobby = null; members = []; if (!silent) { searching = false; emit('left'); } };
   addEventListener('pagehide', () => n.leave(true));
@@ -50,9 +50,9 @@ export function createNet({ local = false } = {}) {
     if (m.k === 'join') {
       const L = n.lobby; if (!L || L.id !== m.id || L.host !== me) return; const isNew = !members.includes(m.from);
       if (isNew && members.length >= L.max) return relay.publish(`${V}/p/${m.from}`, { k: 'full', from: me, id: L.id });
-      const others = members.filter(x => x !== m.from); if (isNew) members.push(m.from); relay.publish(`${V}/p/${m.from}`, { k: 'welcome', from: me, id: L.id, name: L.name, max: L.max, private: L.private, mode: L.mode, peers: others, r: rid(3) }); if (isNew) { send({ k: 'members', list: members }); announce(); }
+      const others = members.filter(x => x !== m.from); if (isNew) members.push(m.from); relay.publish(`${V}/p/${m.from}`, { k: 'welcome', from: me, id: L.id, name: L.name, max: L.max, private: L.private, mode: L.mode, size: L.size, fill: L.fill ? 1 : 0, peers: others, r: rid(3) }); if (isNew) { send({ k: 'members', list: members }); announce(); }
     } else if (m.k === 'welcome' && joining && joining.id === m.id && Array.isArray(m.peers)) {
-      const d = joining.done; n.lobby = { id: m.id, host: m.from, name: clean(m.name, 24), max: num(m.max, 2, MAX, MAX) | 0, private: !!m.private, mode: MODES.includes(m.mode) ? m.mode : 'free' }; const ps = m.peers.filter(isId).slice(0, MAX - 1); members = [...ps, me]; d(''); emit('lobby', n.lobby); for (const id of ps) connect(id, true);
+      const d = joining.done; n.lobby = { id: m.id, host: m.from, name: clean(m.name, 24), max: num(m.max, 2, MAX, MAX) | 0, private: !!m.private, mode: MODES.includes(m.mode) ? m.mode : 'free', size: num(m.size, 1, 4, 2) | 0, fill: !!m.fill }; const ps = m.peers.filter(isId).slice(0, MAX - 1); members = [...ps, me]; d(''); emit('lobby', n.lobby); for (const id of ps) connect(id, true);
     } else if (m.k === 'full' && joining?.id === m.id) joining.done('That lobby is full.');
     else if (n.lobby && m.lobby === n.lobby.id) {
       let p = n.peers.get(m.from);

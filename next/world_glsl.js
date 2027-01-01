@@ -33,19 +33,19 @@ vec4 terrain(vec2 p){ return textureLod(uHeight,p/1024.+.5+.5/${hres}.,0.); }
 float cloudShade(vec2 p){ float n=textureLod(uNoise,(p-WIND*uTime*5.)/520.,0.).r; return mix(.34,1.,smoothstep(.36,.56,n)); }
 // sun on a point of the map. hard: one look, for blades and leaves. soft: four, each already smoothed by the card
 vec3 shadowAt(vec3 wp){ return (uShM*vec4(wp,1.)).xyz; }
-float sunHard(vec3 wp){ if(uShP.x<=0.) return 1.; vec3 q=shadowAt(wp); vec2 e=min(q.xy,1.-q.xy); if(min(e.x,e.y)<=.001||q.z>=1.) return 1.; return mix(1.,texture(uShadow,q),uShP.x); }
-float sunSoft(vec3 wp){ if(uShP.x<=0.) return 1.; vec3 q=shadowAt(wp); vec2 e=min(q.xy,1.-q.xy); if(min(e.x,e.y)<=.001||q.z>=1.) return 1.; vec2 t=uShP.yz;
+float sunHard(vec3 wp){ vec3 q=shadowAt(wp); vec2 e=min(q.xy,1.-q.xy); float s=texture(uShadow,vec3(clamp(q.xy,0.,1.),min(q.z,1.))), k=uShP.x*step(.001,min(e.x,e.y))*step(q.z,.9999); return mix(1.,s,clamp(k,0.,1.)); }
+float sunSoft(vec3 wp){ vec3 q=shadowAt(wp); vec2 e=min(q.xy,1.-q.xy); vec2 t=uShP.yz; float k=clamp(uShP.x*step(.001,min(e.x,e.y))*step(q.z,.9999),0.,1.); q=vec3(clamp(q.xy,0.,1.),min(q.z,1.));
 #ifdef LITE
-  return mix(1.,texture(uShadow,q),uShP.x);
+  return mix(1.,texture(uShadow,q),k);
 #else
-  float s=texture(uShadow,q+vec3(-.9*t.x,.4*t.y,0.))+texture(uShadow,q+vec3(.4*t.x,.9*t.y,0.))+texture(uShadow,q+vec3(.9*t.x,-.4*t.y,0.))+texture(uShadow,q+vec3(-.4*t.x,-.9*t.y,0.)); return mix(1.,s*.25,uShP.x);
+  float s=texture(uShadow,q+vec3(-.9*t.x,.4*t.y,0.))+texture(uShadow,q+vec3(.4*t.x,.9*t.y,0.))+texture(uShadow,q+vec3(.9*t.x,-.4*t.y,0.))+texture(uShadow,q+vec3(-.4*t.x,-.9*t.y,0.)); return mix(1.,s*.25,k);
 #endif
 }
-vec4 groundAt(vec2 p){ vec2 u=p/344.+.5; return all(greaterThan(u,vec2(.002)))&&all(lessThan(u,vec2(.998)))?textureLod(uGround,u,0.):vec4(1.,.5,.5,0.); }
-// torches, hearths and lanterns: every 4 m cell knows its nearest four
-vec3 lampLight(vec3 wp,vec3 n,float wrap){ if(uLampK.x<=0.) return vec3(0.); ivec2 c=ivec2(floor(wp.xz/4.))+43; if(c.x<0||c.y<0||c.x>85||c.y>85) return vec3(0.); vec4 ids=texelFetch(uLampT,c,0)*255.; vec3 s=vec3(0.);
-  for(int i=0;i<4;i++){ int k=int(ids[i]+.5)-1; if(k<0) break; vec4 a=texelFetch(uLampD,ivec2(k,0),0), b=texelFetch(uLampD,ivec2(k,1),0); float on=b.w>.5?uLampK.y:uLampK.z; if(on*(b.r+b.g+b.b)<=.003) continue; vec3 d=a.xyz-wp; float r2=dot(d,d), q=r2/(a.w*a.w); if(q>=1.) continue; float w=1.-q; s+=b.rgb*on*(w*w/(1.+r2*.42))*clamp((dot(n,d)*inversesqrt(r2+1e-4)+wrap)/(1.+wrap),0.,1.)*(.88+.12*sin(uTime*(9.+float(k%5))+float(k)*4.)*sin(uTime*5.3+float(k))); }
-  return s; }
+vec4 groundAt(vec2 p){ vec2 u=p/344.+.5, e=min(u,1.-u); return mix(vec4(1.,.5,.5,0.),textureLod(uGround,clamp(u,0.,1.),0.),step(.002,min(e.x,e.y))); }
+// torches, hearths and lanterns: every 4 m cell knows its nearest four. No loops and no early exits: Windows drivers take seconds to compile those
+vec3 lampOne(float id,vec3 wp,vec3 n,float wrap){ int k=max(int(id+.5)-1,0); vec4 a=texelFetch(uLampD,ivec2(k,0),0), b=texelFetch(uLampD,ivec2(k,1),0); float on=mix(uLampK.z,uLampK.y,step(.5,b.w))*step(.5,id); vec3 d=a.xyz-wp; float r2=dot(d,d), w=clamp(1.-r2/max(a.w*a.w,1e-3),0.,1.), f=float(k);
+  return b.rgb*(on*w*w/(1.+r2*.42)*clamp((dot(n,d)*inversesqrt(r2+1e-4)+wrap)/(1.+wrap),0.,1.)*(.88+.12*sin(uTime*(9.+mod(f,5.))+f*4.)*sin(uTime*5.3+f))); }
+vec3 lampLight(vec3 wp,vec3 n,float wrap){ vec3 s=vec3(0.); vec4 ids=texelFetch(uLampT,clamp(ivec2(floor(wp.xz/4.))+43,ivec2(0),ivec2(85)),0)*255.*step(1e-4,uLampK.x); if(ids.x>.5){ s=lampOne(ids.x,wp,n,wrap)+lampOne(ids.y,wp,n,wrap); if(ids.z>.5) s+=lampOne(ids.z,wp,n,wrap)+lampOne(ids.w,wp,n,wrap); } return s; }
 float gustAt(vec2 p){ vec2 q=p-WIND*uTime*8.5; float a=textureLod(uNoise,vec2(dot(q,WIND)*1.7,dot(q,vec2(-WIND.y,WIND.x))*.75)/105.,0.).g; return smoothstep(.40,.72,a); }
 vec3 patchColor(float n,float m){ // overall colour of the meadow at a place
   vec3 green=vec3(.060,.118,.022), olive=vec3(.104,.142,.032), straw=vec3(.196,.182,.062);
@@ -55,10 +55,6 @@ vec3 patchColor(float n,float m){ // overall colour of the meadow at a place
 vec3 canopy(vec4 n1,vec4 n2,float n3,float vf,float tex,float gust){ return mix(patchColor(n1.r,n2.r),patchColor(n3*.9,.45)*vec3(.92,1.02,1.),vf*.75)*1.16*(.74+.52*tex)*(1.+gust*.34); }
 vec3 canopyLit(vec3 alb,vec3 N,vec3 V,float sh){ float nl=max(dot(N,uSunDir)*.62+.38,0.), back=pow(max(dot(V,uSunDir),0.),5.);
   return alb*(uAmb*(.55+.45*N.y)*.86+uSunCol*sh*nl*.62)+alb*vec3(1.15,1.12,.55)*uSunCol*sh*(back+.10)+alb*uFlash*vec3(3.2,3.9,5.6); }
-vec3 spellLight(vec3 wp,vec3 n){
-  vec3 s=vec3(0.);
-  for(int i=0;i<4;i++){ float R=uLPos[i].w; if(R<=0.) continue; vec3 d=uLPos[i].xyz-wp; float q=dot(d,d)/(R*R); if(q>=1.) continue;
-    float a=1.-q; s+=uLCol[i]*(a*a/(1.+q*18.))*(.45+.55*max(dot(n,normalize(d)),0.)); }
-  return s;
-}
+vec3 spellOne(vec4 L,vec3 C,vec3 wp,vec3 n){ vec3 d=L.xyz-wp; float r2=dot(d,d), q=r2/max(L.w*L.w,1e-4), a=clamp(1.-q,0.,1.)*step(1e-4,L.w); return C*(a*a/(1.+q*18.)*(.45+.55*max(dot(n,d)*inversesqrt(r2+1e-6),0.))); }
+vec3 spellLight(vec3 wp,vec3 n){ return spellOne(uLPos[0],uLCol[0],wp,n)+spellOne(uLPos[1],uLCol[1],wp,n)+spellOne(uLPos[2],uLCol[2],wp,n)+spellOne(uLPos[3],uLCol[3],wp,n); }
 `;

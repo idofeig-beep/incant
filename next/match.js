@@ -4,8 +4,7 @@ import * as THREE from 'three';
 import { TEAM, banner, nameplate } from './players.js';
 const $ = id => document.getElementById(id), R = (a, b) => a + Math.random() * (b - a), put = (e, t) => { if (e.textContent !== t) e.textContent = t; }, WAVES = 10, FLAG = 1000;
 export const MODE_INFO = { free: { name: 'Free field', text: 'No score. Walk, talk, try every spell on whoever is there.' }, soul: { name: 'Soulbound', text: 'Two teams. The fallen leave a soul; look at it and say “Arise” to bring a friend back.' }, waves: { name: 'Waves', text: 'Everyone together against ten waves of monsters. Keep the ward standing.' } };
-// Waves opens as soon as its monsters are ready to be seen; until then only ?waves shows it
-export const OPEN = ['free', 'soul', ...(new URLSearchParams(location.search).has('waves') ? ['waves'] : [])];
+export const OPEN = ['free', 'soul', 'waves'];
 export function createMatch(G) {
   const { players, net, player, combat, spells, audio, world, solid, bodies, message, progress } = G, map = G.map, me = players.me, M = audio.MIX, hud = { top: $('top'), a: $('sa'), b: $('sb'), mid: $('smid'), flag: $('flag'), dead: $('dead'), deadN: $('deadN'), deadT: $('deadT'), feed: $('feed'), ret: $('bReturn') };
   const s = { mode: 'free', phase: 'off', t: 0, score: [0, 0], goal: 20, wave: 0, rest: 0, left: 0, flag: FLAG, win: 0, start, stop, update, died, onDeath, onRise, live, home, sync, botDown, setMode: start, give, onRevive, stageCam: new THREE.Vector3(), stageLook: new THREE.Vector3(), staged: false, stats: null, fill: false, joined, left: 0, respawn: () => { }, canRise: false };
@@ -15,20 +14,20 @@ export function createMatch(G) {
   s.canCast = () => s.phase !== 'end' && !(s.phase === 'count' && s.t < 3.2 && s.mode !== 'free');
 
   // ---- teams and phases, decided by the host
-  function start(mode, o = {}) { stop(); s.mode = mode; s.fill = !!o.fill; s.phase = mode === 'free' ? 'off' : 'wait'; s.t = 0; seenPhase = ''; me.team = 0; if (mode !== 'free' && host()) { balance(); } show(); }
+  function start(mode, o = {}) { stop(); s.mode = mode; s.fill = !!o.fill; s.size = Math.max(1, Math.min(4, o.size | 0 || 2)); s.phase = mode === 'free' ? 'off' : 'wait'; s.t = 0; seenPhase = ''; me.team = 0; if (mode !== 'free' && host()) { balance(); } show(); }
   function stop() { unstage(); G.horde?.clear(); bodies.clearBots(); s.phase = 'off'; s.mode = 'free'; s.score = [0, 0]; s.wave = 0; s.flag = FLAG; s.stats = fresh(); deaths = wait = 0; queue = []; for (const b of players.list) give(b, 0); map?.setFlag(1); show(); }
   function give(b, t) { if (b.team === t) return; b.team = t; if (b !== me) players.rename(b); }
   function balance() {
-    if (s.mode === 'waves') { for (const b of crew()) give(b, 1); const n = people().length, want = s.fill ? Math.max(0, 3 - n) : 0; trim(want); while (bodies.bots.length < want) { const b = bodies.addBot(1); if (!b) break; startPlace(b); } return; }
+    if (s.mode === 'waves') { for (const b of crew()) give(b, 1); const n = people().length, want = s.fill ? Math.max(0, 4 - n) : 0; trim(want); while (bodies.bots.length < want) { const b = bodies.addBot(1); if (!b) break; startPlace(b); } return; }
     const H = people(), n = [0, 0, 0]; for (const b of H) if (b.team) n[b.team]++; for (const b of H) if (!b.team) { const t = n[1] < n[2] ? 1 : n[2] < n[1] ? 2 : Math.random() < .5 ? 1 : 2; give(b, t); n[t]++; } while (Math.abs(n[1] - n[2]) > 1) { const t = n[1] > n[2] ? 1 : 2, b = H.filter(b => b.team === t).pop(); give(b, 3 - t); n[t]--; n[3 - t]++; }
-    const per = s.fill ? Math.max(2, n[1], n[2]) : 0; for (const t of [1, 2]) { let bots = bodies.bots.filter(b => b.team === t), want = s.fill ? per - n[t] : Math.max(0, Math.max(n[1], n[2]) - n[t]) && H.length > 1 ? Math.max(n[1], n[2]) - n[t] : 0; while (bots.length > want) kick(bots.pop()); while (bots.length < want) { const b = bodies.addBot(t); if (!b) break; bots.push(b); startPlace(b); } } s.goal = Math.max(8, 5 * Math.max(sideOf(1).length, sideOf(2).length));
+    const per = s.fill ? Math.max(s.size, n[1], n[2]) : 0; for (const t of [1, 2]) { let bots = bodies.bots.filter(b => b.team === t), want = s.fill ? per - n[t] : Math.max(0, Math.max(n[1], n[2]) - n[t]) && H.length > 1 ? Math.max(n[1], n[2]) - n[t] : 0; while (bots.length > want) kick(bots.pop()); while (bots.length < want) { const b = bodies.addBot(t); if (!b) break; bots.push(b); startPlace(b); } } { const n = Math.max(sideOf(1).length, sideOf(2).length); s.goal = n < 2 ? 5 : Math.max(8, 5 * n); }
   }
   const kick = b => { const i = bodies.bots.indexOf(b); if (i >= 0) bodies.bots.splice(i, 1); net.send({ k: 'gone', n: +b.id.slice(b.owner.length + 1) }); players.remove(b.id); }, trim = n => { while (bodies.bots.length > n) kick(bodies.bots[bodies.bots.length - 1]); };
   function joined() { if (!host() || s.mode === 'free') return; orderT = .6; }   // somebody came or went: a moment later the teams are evened out
   const teams = () => Object.fromEntries(crew().filter(b => b.team).map(b => [b.id, b.team]));
-  function sync(to) { const m = { k: 'ms', m: s.mode, p: s.phase, t: +s.t.toFixed(1), s: s.score, g: s.goal, w: s.wave, r: +s.rest.toFixed(1), l: s.left, f: Math.round(s.flag), v: s.win, b: s.fill ? 1 : 0, T: teams() }; if (to) net.to(to, m); else net.send(m); }
+  function sync(to) { const m = { k: 'ms', m: s.mode, p: s.phase, t: +s.t.toFixed(1), s: s.score, g: s.goal, w: s.wave, r: +s.rest.toFixed(1), l: s.left, f: Math.round(s.flag), v: s.win, b: s.fill ? 1 : 0, z: s.size, T: teams() }; if (to) net.to(to, m); else net.send(m); }
   s.read = m => { // from the host
-    if (host()) return; const phases = ['off', 'wait', 'count', 'play', 'end'], n = (x, a, b) => Number.isFinite(+x) ? Math.max(a, Math.min(b, +x)) : a; if (!MODE_INFO[m.m] || !phases.includes(m.p)) return; if (s.mode !== m.m) { s.mode = m.m; seenPhase = ''; } s.phase = m.p; s.t = n(m.t, 0, 9999); s.score = [n(m.s?.[0], 0, 999), n(m.s?.[1], 0, 999)]; s.goal = n(m.g, 1, 99); s.wave = n(m.w, 0, 99); s.rest = n(m.r, 0, 99); s.left = n(m.l, 0, 999); s.win = n(m.v, 0, 2); s.fill = !!m.b; const f = n(m.f, 0, FLAG); if (f < s.flag - 1) struck(); s.flag = f;
+    if (host()) return; const phases = ['off', 'wait', 'count', 'play', 'end'], n = (x, a, b) => Number.isFinite(+x) ? Math.max(a, Math.min(b, +x)) : a; if (!MODE_INFO[m.m] || !phases.includes(m.p)) return; if (s.mode !== m.m) { s.mode = m.m; seenPhase = ''; } s.phase = m.p; s.t = n(m.t, 0, 9999); s.score = [n(m.s?.[0], 0, 999), n(m.s?.[1], 0, 999)]; s.goal = n(m.g, 1, 99); s.wave = n(m.w, 0, 99); s.rest = n(m.r, 0, 99); s.left = n(m.l, 0, 999); s.win = n(m.v, 0, 2); s.fill = !!m.b; s.size = n(m.z, 1, 4); const f = n(m.f, 0, FLAG); if (f < s.flag - 1) struck(); s.flag = f;
     if (m.T && typeof m.T === 'object') for (const b of players.list) { const t = m.T[b.copy ? b.of : b.id]; if (t === 1 || t === 2) give(b, t); else if (s.mode === 'free') give(b, 0); } };
   const turnTo = (p, t) => { s.phase = p; s.t = t; sync(); };
 
@@ -44,11 +43,12 @@ export function createMatch(G) {
   function home(b) { return s.mode === 'waves' ? SP.flag : null; }
 
   // ---- falling and rising. Every computer keeps the clock of the wizards it runs
-  const waitFor = b => s.mode === 'soul' && s.phase === 'play' ? 15 : s.mode === 'waves' && s.phase === 'play' ? 5 * Math.min(6, b === me ? deaths : (b.deaths | 0)) : 4;
-  function onDeath(b, by, kind) { if (b.copy) return died(b, by, kind); b.deaths = (b.deaths | 0) + 1; if (b === me) { deaths = b.deaths; s.stats.deaths++; player.startGhost(); player.enabled = G.playing(); G.onDead?.(); } b.wait = waitFor(b); b.linger = R(2, 7); died(b, by, kind); }
+  // somebody without teammates has nobody to wait for: back after 5 seconds, and a fall costs one point, not three
+  const lone = s.lone = b => s.mode === 'soul' && sideOf(b.team).length < 2, waitFor = b => lone(b) ? 5 : s.mode === 'soul' && s.phase === 'play' ? 15 : s.mode === 'waves' && s.phase === 'play' ? 5 * Math.min(6, b === me ? deaths : (b.deaths | 0)) : 4;
+  function onDeath(b, by, kind) { if (b.copy) return died(b, by, kind); b.deaths = (b.deaths | 0) + 1; if (b === me) { deaths = b.deaths; s.stats.deaths++; player.startGhost(); player.enabled = G.playing(); G.onDead?.(); } b.wait = waitFor(b); b.linger = lone(b) ? 0 : R(2, 7); died(b, by, kind); }
   function died(b, by, kind) { // for everyone, whoever runs the wizard
     if (b.copy) return; const a = by && players.get(rootOf(by)), who = a ? a.name : by && String(by)[0] === 'm' ? 'the monsters' : ''; feed(who && a !== b ? `${who}${a ? ' felled ' : ' took '}${b === me ? (a ? net.profile.name || 'you' : 'you') : b.name}` : `${b === me ? net.profile.name || 'You' : b.name} fell`); if (a === me && a !== b) { s.stats.kills++; }
-    if (host() && s.mode === 'soul' && s.phase === 'play') { const o = 3 - b.team; if (a && a.team === o) s.score[o - 1]++; if (sideOf(b.team).every(c => c.down || c === b)) { s.score[o - 1] += 2; net.send({ k: 'wiped', t: b.team }); wipe(b.team); } sync(); } }
+    if (host() && s.mode === 'soul' && s.phase === 'play') { const o = 3 - b.team; if (a && a.team === o) s.score[o - 1]++; if (!lone(b) && sideOf(b.team).every(c => c.down || c === b)) { s.score[o - 1] += 2; net.send({ k: 'wiped', t: b.team }); wipe(b.team); } sync(); } }
   function wipe(t) { for (const b of sideOf(t)) if (b.own && b.down) b.wait = 15; const mine = me.team === t; message(mine ? 'Your whole team is down. Everyone waits 15 seconds again' : 'Team wipe! Two extra points', 3.5); audio.play('soul', { gain: M.soul }); }
   s.wipe = wipe;
   function onRise(b, how) { if (b === me) { player.ghost = false; player.enabled = G.playing(); if (how === 'arise') message('You rise again', 2.5); } }
@@ -58,11 +58,11 @@ export function createMatch(G) {
   s.back = () => { if (me.down && me.wait <= 0 && s.phase !== 'end') comeBack(me); };
 
   // ---- waves
-  function compose(w) { const n = crew().filter(b => b.team).length || 1, k = .55 + .45 * n, l = []; const add = (t, c) => { for (let i = 0; i < Math.round(c * k); i++) l.push(t); }; add('mossling', 4 + w * 1.1); if (w >= 2) add('husk', (w - 1) * 1.05); if (w >= 3) add('wisp', (w - 2) * .7); if (w >= 4) add('brute', (w - 3) * .34); l.sort(() => Math.random() - .5); if (w % 5 === 0) l.splice(l.length * .3 | 0, 0, 'bramble king'); return l; }
+  function compose(w) { const n = crew().filter(b => b.team).length || 1, k = .42 + .34 * n, l = []; const add = (t, c) => { for (let i = 0; i < Math.round(c * k); i++) l.push(t); }; add('mossling', 4 + w * 1.1); if (w >= 2) add('husk', (w - 1) * 1.05); if (w >= 3) add('wisp', (w - 2) * .7); if (w >= 4) add('brute', (w - 3) * .34); l.sort(() => Math.random() - .5); if (w % 5 === 0) l.splice(l.length * .3 | 0, 0, 'bramble king'); return l; }
   function nextWave() { s.wave++; queue = compose(s.wave); s.rest = 0; spawnT = 0; const S = SP.monsters, n = Math.min(S.length, 1 + Math.ceil(s.wave / 3)), a = Math.random() * S.length | 0; s.gates = Array.from({ length: n }, (_, i) => S[(a + i * Math.ceil(S.length / n)) % S.length]); net.send({ k: 'wave', w: s.wave }); waveStarts(s.wave); sync(); }
   const waveStarts = s.waveStarts = w => { message(w % 5 === 0 ? `Wave ${w}. Something big is coming` : `Wave ${w}`, 3.5); audio.play('horn', { gain: M.horn, rate: w % 5 ? 1 : .8 }); };
   function runWaves(dt) { const H = G.horde; if (!H) return; if (s.rest > 0) { s.rest -= dt; if (s.rest <= 0) nextWave(); return; } if (queue.length && (spawnT -= dt) <= 0 && H.list.length < 42) { const g = s.gates[Math.random() * s.gates.length | 0], t = queue.shift(), n = crew().length; if (g) H.spawn(t, g.x + R(-3, 3), g.z + R(-3, 3), t === 'bramble king' ? .5 + .28 * n + (s.wave > 5 ? .5 : 0) : 1 + s.wave * .03); spawnT = R(.35, 1.1) * (t === 'bramble king' ? 3 : 1); }
-    s.left = queue.length + H.list.filter(b => b.hp > 0).length; if (!s.left) { if (s.wave >= WAVES) return finish(1); s.rest = 12; s.flag = Math.min(FLAG, s.flag + 120); flagLook(); message(`Wave ${s.wave} is over. Breathe`, 3); net.send({ k: 'calm', w: s.wave }); sync(); } }
+    s.left = queue.length + H.list.filter(b => b.hp > 0).length; if (!s.left) { if (s.wave >= WAVES) return finish(1); s.rest = 12; s.flag = Math.min(FLAG, s.flag + 180); flagLook(); message(`Wave ${s.wave} is over. Breathe`, 3); net.send({ k: 'calm', w: s.wave }); sync(); } }
   const flagLook = () => map?.setFlag(Math.max(0, s.flag / FLAG)); let struckT = 0; function struck() { if (struckT > 0) return; struckT = .25; audio.play('flag_hit', { gain: M.flag_hit, pos: { x: SP.flag.x, y: world.height(SP.flag.x, SP.flag.z) + 1.5, z: SP.flag.z }, ref: 14 }); hud.flag.classList.add('hit'); }
   s.hitFlag = d => { if (s.phase !== 'play') return; s.flag = Math.max(0, s.flag - d); struck(); flagLook(); if (s.flag <= 0) finish(2); };
 
@@ -103,14 +103,14 @@ export function createMatch(G) {
       if ((sendT += dt) > .5) { sendT = 0; sync(); }
     } else if (s.mode !== 'free') { if (s.phase === 'play' && s.mode === 'waves') s.t += dt; else if (s.phase !== 'wait') s.t = Math.max(0, s.t - dt); if (s.rest > 0) s.rest = Math.max(0, s.rest - dt); flagLook(); }
     if (s.phase === 'count') { const n = Math.ceil(s.t); if (n !== lastCount && n <= 3 && n > 0) { audio.play('fizzle', { gain: .25, rate: 1.6 }); } lastCount = n; }
-    if (me.down) { tickWait(me, dt); s.canRise = me.wait <= 0; if (s.canRise && (s.mode !== 'soul' || s.phase !== 'play') && s.phase !== 'end') comeBack(me); }
+    if (me.down) { tickWait(me, dt); s.canRise = me.wait <= 0; if (s.canRise && (s.mode !== 'soul' || s.phase !== 'play' || lone(me)) && s.phase !== 'end') comeBack(me); }
     paint();
   }
   function paint() {
     if (s.mode === 'soul') { put(hud.a, String(s.score[0])); put(hud.b, String(s.score[1])); hud.a.classList.toggle('me', me.team === 1); hud.b.classList.toggle('me', me.team === 2); const t = Math.ceil(s.t); put(hud.mid, s.phase === 'wait' ? (sideOf(1).length && sideOf(2).length ? 'Starting' : 'Waiting for wizards') : s.phase === 'count' ? `Starts in ${t}` : s.phase === 'play' ? (s.t > 0 ? `${t / 60 | 0}:${String(t % 60).padStart(2, '0')}` : 'Next point wins') : ''); }
     else if (s.mode === 'waves') { put(hud.mid, s.phase === 'count' ? `Starts in ${Math.ceil(s.t)}` : s.phase === 'play' ? (s.rest > 0 ? `Wave ${s.wave + 1} in ${Math.ceil(s.rest)}` : `Wave ${s.wave} of ${WAVES}, ${s.left} left`) : ''); hud.flag.style.setProperty('--k', Math.max(0, s.flag / FLAG)); }
-    const dead = me.down && s.phase !== 'end'; if (hud.dead.hidden === dead) hud.dead.hidden = !dead; if (!dead) return; const n = Math.ceil(me.wait), lift = players.list.some(b => b.channel && b.rising?.t === me) || me.rised; put(hud.deadN, n > 0 ? String(n) : ''); hud.ret.hidden = !(s.mode === 'soul' && s.canRise); const mate = s.mode === 'soul' ? sideOf(me.team).some(b => b !== me && !b.down) : s.mode === 'waves' ? crew().some(b => b !== me && !b.down) : false;
-    put(hud.deadT, lift ? 'A friend is raising you' : s.mode === 'soul' ? (s.canRise ? (mate ? 'Press R to return at your side, or wait for a friend to raise you' : 'Press R to return at your side') : me.slowed ? 'An enemy stands on your soul. Your time runs slower' : mate ? 'A friend can raise you: they look at your soul and say “Arise”' : 'Nobody is left to raise you') : mate ? 'You return soon, or sooner if a friend says “Arise” at your soul' : 'You return soon');
+    const dead = me.down && s.phase !== 'end'; if (hud.dead.hidden === dead) hud.dead.hidden = !dead; if (!dead) return; const n = Math.ceil(me.wait), lift = players.list.some(b => b.channel && b.rising?.t === me) || me.rised; put(hud.deadN, n > 0 ? String(n) : ''); hud.ret.hidden = !(s.mode === 'soul' && s.canRise && !lone(me)); const mate = s.mode === 'soul' ? sideOf(me.team).some(b => b !== me && !b.down) : s.mode === 'waves' ? crew().some(b => b !== me && !b.down) : false;
+    put(hud.deadT, lift ? 'A friend is raising you' : lone(me) ? 'You return soon' : s.mode === 'soul' ? (s.canRise ? (mate ? 'Press R to return at your side, or wait for a friend to raise you' : 'Press R to return at your side') : me.slowed ? 'An enemy stands on your soul. Your time runs slower' : mate ? 'A friend can raise you: they look at your soul and say “Arise”' : 'Nobody is left to raise you') : mate ? 'You return soon, or sooner if a friend says “Arise” at your soul' : 'You return soon');
   }
   return s;
 }

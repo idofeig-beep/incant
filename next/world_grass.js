@@ -22,6 +22,7 @@ export const QUALITY = [
 
 const MOTION = /* glsl */`
 struct Move{ vec2 lean; float burn,heat,tramp,gust,frost,bloom; };
+vec2 shockOne(vec4 s,vec2 p){ vec2 d=p-s.xy; float r=length(d), e=(r-s.z*24.)/2.6; return d/max(r,.1)*(exp(-e*e)*max(s.w,0.)*exp(-s.z*1.1)); }
 Move moveAt(vec2 p,float h1,bool near){
   Move m; m.gust=gustAt(p);
   m.lean=WIND*(.10+m.gust*.62);
@@ -30,7 +31,7 @@ Move moveAt(vec2 p,float h1,bool near){
   vec2 u=(p-uWin.xy)*uWin.z; vec2 e=min(u,1.-u); float in_=clamp(min(e.x,e.y)*14.,0.,1.);
   if(in_>0.){ vec4 b=textureLod(uSimB,u,0.); m.burn=b.x*in_;m.heat=max(b.y,0.)*in_;m.frost=max(-b.y,0.)*in_;m.tramp=max(b.z,0.)*in_;m.bloom=max(-b.z,0.)*in_;
     vec4 a=textureLod(uSimA,u,0.); m.lean+=a.xy*in_*1.25; }
-  if(in_<1.) for(int i=0;i<3;i++){ vec4 s=uShock[i]; if(s.w<=0.) continue; vec2 d=p-s.xy; float r=length(d),f=s.z*24.; float k=exp(-pow((r-f)/2.6,2.))*s.w*exp(-s.z*1.1)*(1.-in_); m.lean+=d/max(r,.1)*k; }
+  if(in_<1.) m.lean+=(shockOne(uShock[0],p)+shockOne(uShock[1],p)+shockOne(uShock[2],p))*(1.-in_);
   return m;
 }
 vec3 shadeGrass(vec3 alb,vec3 N,vec3 wp,float t,float ao,float thin,float sh){
