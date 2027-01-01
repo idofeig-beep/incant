@@ -126,7 +126,7 @@ let mcx = 0, mcd = 3.6; function menuCamera(dt) {
 }
 function draw(dt) {
   renderer.info.reset(); perf.begin(); post.begin(); gl.depthRange(0, .05); renderer.render(view.scene, view.camera); gl.depthRange(.05, 1); renderer.render(world.scene, camera); gl.depthRange(0, .05); renderer.render(view.fxScene, view.camera); gl.depthRange(0, 1);
-  ps.time = time; ps.dt = dt; ps.shock = spells.shock; ps.flash = world.flash * .5; ps.exposure = 1 - .5 * world.flash; ps.listen = listenAmt; post.render(ps); perf.end();
+  ps.time = time; ps.dt = dt; ps.shock = spells.shock; ps.flash = world.flash * .5; ps.gloom = spells.gloom || 0; ps.exposure = 1 - .6 * ps.gloom; ps.listen = listenAmt; post.render(ps); perf.end();
 }
 let last = performance.now(), fpsN = 0, fpsT = last, worst = 0;
 function frame(now) {

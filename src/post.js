@@ -4,7 +4,7 @@ const HEAD = `precision highp float; precision highp sampler2D; in vec2 v; layou
 const DOWN = HEAD + `uniform float uFirst; vec3 s(float x,float y){ vec3 c=texture(tA,v+vec2(x,y)*uT).rgb; return uFirst>.5?min(c,vec3(60.))/(1.+max(c.r,max(c.g,c.b))*.10):c; }
 void main(){ vec3 c=s(0.,0.)*.5+(s(-1.,-1.)+s(1.,-1.)+s(-1.,1.)+s(1.,1.))*.125; if(uFirst>.5){ float l=max(c.r,max(c.g,c.b)); c*=smoothstep(.55,2.6,l)*.92+.08; } o=vec4(c,1.); }`;
 const UP = HEAD + `uniform sampler2D tB; uniform float uK; void main(){ vec2 d=uT; vec3 c=texture(tA,v).rgb*4.; c+=(texture(tA,v+vec2(d.x,0.)).rgb+texture(tA,v-vec2(d.x,0.)).rgb+texture(tA,v+vec2(0.,d.y)).rgb+texture(tA,v-vec2(0.,d.y)).rgb)*2.; c+=texture(tA,v+d).rgb+texture(tA,v-d).rgb+texture(tA,v+vec2(d.x,-d.y)).rgb+texture(tA,v+vec2(-d.x,d.y)).rgb; o=vec4(c/16.*uK+texture(tB,v).rgb,1.); }`;
-const FINAL = HEAD + `uniform sampler2D tBloom,tSoft; uniform float uTime,uShock,uFlash,uListen,uExp,uSharp,uAspect;
+const FINAL = HEAD + `uniform sampler2D tBloom,tSoft; uniform float uTime,uShock,uFlash,uListen,uExp,uSharp,uAspect,uGloom;
 vec3 agx(vec3 c){ const mat3 A=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104);
   c=A*max(c,vec3(1e-10)); c=clamp((log2(c)+12.47393)/(4.026069+12.47393),0.,1.); vec3 x2=c*c,x4=x2*x2; return 15.5*x4*x2-40.14*x4*c+31.96*x4-6.868*x2*c+.4298*x2+.1191*c-.00232; }
 vec3 agxOut(vec3 c){ const mat3 I=mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116); return I*c; }
@@ -16,6 +16,7 @@ void main(){ vec2 q=v-.5; float r2=dot(q*vec2(uAspect,1.)*.9,q*vec2(uAspect,1.)*
   // faint ghosts from the brightest light
   vec2 g=-q; vec3 gh=texture(tSoft,.5+g*.55).rgb*vec3(.5,.9,.6)+texture(tSoft,.5+g*1.35).rgb*vec3(.9,.45,.3)*.6; c+=gh*.0045*smoothstep(1.,.3,length(q)*1.2);
   c*=uExp; c*=mix(1.,.50,smoothstep(.16,1.05,r2)); c*=1.-uListen*.22*smoothstep(.10,.75,r2); c+=uFlash*vec3(.05,.06,.09);
+  { float g=dot(c,vec3(.2126,.7152,.0722)); vec3 st=mix(vec3(g),c,.55)*vec3(.80,.92,1.18); c=mix(c,st,uGloom*.8*(1.-smoothstep(1.5,5.,g))); }   // storm light: cooler and greyer, but the bolt keeps its brilliance
   c=agx(c);
   // grade: gentle contrast, rich colour, cool shadows against warm light
   float l=dot(c,vec3(.2126,.7152,.0722)); c=mix(vec3(l),c,1.34); c=pow(max(c,0.),vec3(1.22)); l=dot(c,vec3(.2126,.7152,.0722));
@@ -27,7 +28,7 @@ export function createPost({ renderer, quality = 2 }) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   const scene = new THREE.Scene(), cam = new THREE.Camera(), mesh = new THREE.Mesh(g); mesh.frustumCulled = false; scene.add(mesh);
   const M = (fs, u) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VS, fragmentShader: fs, depthTest: false, depthWrite: false, toneMapped: false, uniforms: { tA: { value: null }, uT: { value: new THREE.Vector2() }, ...u } });
-  const down = M(DOWN, { uFirst: { value: 0 } }), up = M(UP, { tB: { value: null }, uK: { value: 1 } }), fin = M(FINAL, { tBloom: { value: null }, tSoft: { value: null }, uTime: { value: 0 }, uShock: { value: 0 }, uFlash: { value: 0 }, uListen: { value: 0 }, uExp: { value: 1 }, uSharp: { value: .35 }, uAspect: { value: 1.7 } });
+  const down = M(DOWN, { uFirst: { value: 0 } }), up = M(UP, { tB: { value: null }, uK: { value: 1 } }), fin = M(FINAL, { tBloom: { value: null }, tSoft: { value: null }, uTime: { value: 0 }, uShock: { value: 0 }, uFlash: { value: 0 }, uListen: { value: 0 }, uExp: { value: 1 }, uSharp: { value: .35 }, uAspect: { value: 1.7 }, uGloom: { value: 0 } });
   let samples = quality === 0 ? 2 : 4, W = 1, H = 1, levels = 6, d = [], u = [];
   const post = {
     target: null,
@@ -38,12 +39,12 @@ export function createPost({ renderer, quality = 2 }) {
       fin.uniforms.uAspect.value = W / H;
     },
     begin() { renderer.setRenderTarget(post.target); renderer.clear(); },
-    render({ time = 0, shock = 0, flash = 0, listen = 0, exposure = 1 }) {
+    render({ time = 0, shock = 0, flash = 0, listen = 0, exposure = 1, gloom = 0 }) {
       const ac = renderer.autoClear; renderer.autoClear = false; let src = post.target;
       const pass = (m, t) => { mesh.material = m; renderer.setRenderTarget(t); renderer.render(scene, cam); };
       for (let i = 0; i < levels; i++) { down.uniforms.tA.value = src.texture; down.uniforms.uT.value.set(1 / src.width, 1 / src.height); down.uniforms.uFirst.value = i === 0 ? 1 : 0; pass(down, d[i]); src = d[i]; }
       let low = d[levels - 1]; for (let i = levels - 2; i >= 0; i--) { up.uniforms.tA.value = low.texture; up.uniforms.tB.value = d[i].texture; up.uniforms.uT.value.set(1 / low.width, 1 / low.height); up.uniforms.uK.value = 1.0; pass(up, u[i]); low = u[i]; }
-      const F = fin.uniforms; F.tA.value = post.target.texture; F.tBloom.value = u[0].texture; F.tSoft.value = d[3].texture; F.uT.value.set(1 / W, 1 / H); F.uTime.value = time; F.uShock.value = shock; F.uFlash.value = flash; F.uListen.value = listen; F.uExp.value = exposure * 1.0; pass(fin, null); renderer.autoClear = ac;
+      const F = fin.uniforms; F.tA.value = post.target.texture; F.tBloom.value = u[0].texture; F.tSoft.value = d[3].texture; F.uT.value.set(1 / W, 1 / H); F.uTime.value = time; F.uShock.value = shock; F.uFlash.value = flash; F.uListen.value = listen; F.uExp.value = exposure; F.uGloom.value = gloom; pass(fin, null); renderer.autoClear = ac;
     },
     setQuality(q) { samples = q === 0 ? 2 : 4; fin.uniforms.uSharp.value = q === 0 ? .2 : .35; },
   };

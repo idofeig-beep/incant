@@ -8,10 +8,10 @@ export function createSpells({ world, view, camera, audio, player, post }) {
   world.scene.add(px.mesh); view.fxScene.add(hx.mesh);
   const palmB = createBolts(160); view.fxScene.add(palmB.mesh);
   // up to three strikes at once, so a whole lobby can call lightning together
-  const strikes = Array.from({ length: 3 }, () => { const o = { sky: createBolts(900), ground: createBolts(300), at: new THREE.Vector3(), t: 9, jit: -1, arcs: 0, arcJit: 0, sx: 0, sz: 0 }; o.sky.mesh.renderOrder = o.ground.mesh.renderOrder = 26; world.scene.add(o.sky.mesh, o.ground.mesh); return o; });
+  const strikes = Array.from({ length: 3 }, () => { const o = { sky: createBolts(1500), ground: createBolts(300), at: new THREE.Vector3(), t: 9, jit: -1, arcs: 0, arcJit: 0, sx: 0, sz: 0 }; o.sky.mesh.renderOrder = o.ground.mesh.renderOrder = 26; world.scene.add(o.sky.mesh, o.ground.mesh); return o; });
   px.mesh.renderOrder = 25; palmB.u.uC.value.setRGB(.5, .65, 1);
   let T = 0, palmFire = 0, palmVolt = 0, palmV = new THREE.Vector3(), aiming = new THREE.Vector3(), dir = new THREE.Vector3(), acc = 0, accH = 0, flickT = 0, shock = 0;
-  const later = []; const after = (t, f) => later.push({ t: T + t, f });
+  let storm = 0, gloom = 0; const later = []; const after = (t, f) => later.push({ t: T + t, f });
   const s = { shock: 0, cast, update, active: 0, onEvent: null, ball, strike, hit, remoteCast, particles: px };
 
   // the field takes a few scorch marks per frame, so big scars are fed in over several frames
@@ -31,7 +31,7 @@ export function createSpells({ world, view, camera, audio, player, post }) {
   function cast(kind) {
     view.cast(kind); audio.play('page', { gain: .5 }); s.onEvent?.({ k: 'cast', s: kind });
     if (kind === 'fire') { palmFire = 1; audio.play('cast', { gain: .8, vary: .08, wet: .25 }); after(.2, launch); }
-    else { palmVolt = 1; audio.play('arc', { gain: .7, vary: .12 }); const at = new THREE.Vector3(); const d = aim(48, at); if (d < 5) { at.set(camera.position.x + dir.x * 5 / Math.max(.2, Math.hypot(dir.x, dir.z)), 0, camera.position.z + dir.z * 5 / Math.max(.2, Math.hypot(dir.x, dir.z))); } at.y = H(at.x, at.z); after(.24, () => { strike(at); s.onEvent?.({ k: 'bolt', x: +at.x.toFixed(2), z: +at.z.toFixed(2) }); }); }
+    else { palmVolt = 1; audio.play('arc', { gain: .7, vary: .12 }); const at = new THREE.Vector3(); const d = aim(48, at); if (d < 5) { at.set(camera.position.x + dir.x * 5 / Math.max(.2, Math.hypot(dir.x, dir.z)), 0, camera.position.z + dir.z * 5 / Math.max(.2, Math.hypot(dir.x, dir.z))); } at.y = H(at.x, at.z); storm = 1; after(.14, () => { strike(at); s.onEvent?.({ k: 'bolt', x: +at.x.toFixed(2), z: +at.z.toFixed(2) }); }); }
     s.active++;
   }
   let ballN = 0; const lp = new THREE.Vector3(), lv = new THREE.Vector3();
@@ -66,18 +66,22 @@ export function createSpells({ world, view, camera, audio, player, post }) {
     const d = camera.position.distanceTo(p); after(d / 343, () => { player.shake(Math.min(.85, 9 / (d + 4))); player.kick(Math.min(.5, 4 / (d + 3))); shock = Math.max(shock, Math.min(1, 7 / (d + 4))); });
   }
   const end = f => f.snd.stop(.3); let boomLight = 0, last = strikes[0];
+  const LEAD = .11;   // seconds the faint leader takes to feel its way down before the strike lands
   function strike(p) {
-    const k = strikes.reduce((a, b) => b.t > a.t ? b : a); last = k; k.at.copy(p); const at = k.at; k.t = 0; k.jit = -1; k.arcs = 1; k.arcJit = 0; k.sx = R(-16, 16); k.sz = R(-16, 16); shove(at.x, at.y, at.z, 6.5, 12); leaves(at.x, at.y, at.z, 70, 11, 10);
+    const k = strikes.reduce((a, b) => b.t > a.t ? b : a); k.at.copy(p); k.t = -LEAD; k.jit = -1; k.arcs = 0; k.arcJit = 0; const a = R(0, 6.283), q = R(6, 26); k.sx = cos(a) * q; k.sz = sin(a) * q; storm = 1; after(LEAD, () => land(k));
+  }
+  function land(k) {
+    last = k; const at = k.at; k.arcs = 1; shove(at.x, at.y, at.z, 6.5, 12); leaves(at.x, at.y, at.z, 80, 11, 10);
     audio.play('bolt', { gain: 1.5, pos: at, ref: 24, vary: .06, wet: .5 }); audio.play('arc', { gain: .8, pos: at, ref: 9, when: .12 });
     world.impulse({ x: at.x, z: at.z, radius: 13, strength: 2 }); burn(at.x, at.z, 1.3);
     // the scorch branches outward the way real strikes scar a field
     for (let b = 0; b < 7; b++) { let a = b / 7 * 6.283 + R(-.35, .35), x = at.x, z = at.z; const n = 5 + random() * 7 | 0; for (let i = 0; i < n; i++) { a += R(-.55, .55); x += cos(a) * .36; z += sin(a) * .36; burn(x, z, .5 * (1 - i / n * .5), .95); } }
-    px.add(P.GLOW, at.x, at.y + .8, at.z, 0, 0, 0, .26, 8, 0, 0, 2.4, 3.4, 7); px.add(P.GLOW, at.x, at.y + .3, at.z, 0, 0, 0, .09, 3, 0, 0, 24, 28, 40); px.add(P.RING, at.x, at.y + .3, at.z, 0, 0, 0, .5, 11, 0, 0, .7, .95, 1.6);
-    for (let i = 0; i < 90; i++) { const a = R(0, 6.283), v = R(3, 19), e = R(.1, 1); px.add(P.SPARK, at.x, at.y + .15, at.z, cos(a) * v * (1 - e * .6), e * v * .8, sin(a) * v * (1 - e * .6), R(.2, .95), R(.007, .016), 1.8, 13, 7, 9, 15); }
-    for (let i = 0; i < 40; i++) { const a = R(0, 6.283), v = R(2, 8), c = R(.03, .08); px.add(P.DIRT, at.x, at.y + .1, at.z, cos(a) * v * .6, R(4, 11), sin(a) * v * .6, R(.7, 1.5), R(.02, .06), .4, 14, c * 1.2, c, c * .6); }
-    for (let i = 0; i < 16; i++) { const a = R(0, 6.283), v = R(.5, 4); px.add(P.SMOKE, at.x, at.y + .2, at.z, cos(a) * v, R(.6, 3), sin(a) * v, R(1.5, 3.6), R(.6, 1.3), 2.2, -.7, .55, .55, .6, R(.05, .5)); }
-    for (let i = 0; i < 26; i++) px.add(P.EMBER, at.x + R(-1.5, 1.5), at.y + R(.1, .5), at.z + R(-1.5, 1.5), R(-.6, .6), R(.6, 2.2), R(-.6, .6), R(1, 3), R(.006, .012), .6, -.2, 8, 3, .6, R(0, 1));
-    const d = camera.position.distanceTo(at); player.shake(Math.min(1, 14 / (d + 6))); player.kick(Math.min(.55, 6 / (d + 5)), 2.5); shock = Math.max(shock, Math.min(1, 12 / (d + 8)));
+    px.add(P.GLOW, at.x, at.y + .25, at.z, 0, 0, 0, .16, 2.6, 0, 0, 5, 5.6, 9);
+    for (let i = 0; i < 110; i++) { const a = R(0, 6.283), v = R(2, 17), e = random() ** .6, h = random(); px.add(P.SPARK, at.x, at.y + .15, at.z, cos(a) * v * (1 - e * .6), e * v * .85, sin(a) * v * (1 - e * .6), R(.25, 1.15), R(.004, .011), 1.6, 13, 12, 6 + h * 5, 2 + h * 12); }   // molten orange to blue-white
+    for (let i = 0; i < 50; i++) { const a = R(0, 6.283), v = R(2, 8), c = R(.03, .08); px.add(P.DIRT, at.x, at.y + .1, at.z, cos(a) * v * .6, R(4, 11), sin(a) * v * .6, R(.7, 1.5), R(.015, .05), .4, 14, c * 1.2, c, c * .6); }
+    for (let i = 0; i < 18; i++) { const a = R(0, 6.283), v = R(.5, 5); px.add(P.SMOKE, at.x, at.y + .2, at.z, cos(a) * v, R(.4, 2.6), sin(a) * v, R(1.6, 4), R(.5, 1.2), 2.4, -.6, .6, .6, .66, R(0, .35)); }
+    for (let i = 0; i < 30; i++) px.add(P.EMBER, at.x + R(-1.5, 1.5), at.y + R(.1, .5), at.z + R(-1.5, 1.5), R(-.6, .6), R(.6, 2.2), R(-.6, .6), R(1, 3), R(.005, .011), .6, -.2, 8, 3, .6, R(0, 1));
+    const d = camera.position.distanceTo(at); player.shake(Math.min(.9, 13 / (d + 6))); player.kick(Math.min(.5, 6 / (d + 5)), 2); shock = Math.max(shock, Math.min(1, 10 / (d + 8)));
   }
   function update(dt, time, listening, mic) {
     T = time; px.update(time); for (let i = later.length; i--;) if (later[i].t <= T) { const f = later[i].f; later.splice(i, 1); f(); }
@@ -98,18 +102,23 @@ export function createSpells({ world, view, camera, audio, player, post }) {
       if (f.t > f.life) { end(f); fires.splice(i, 1); } }
     if (boomLight > 0) { boomLight = Math.max(0, boomLight - dt * 1.7); if (boomLight > .12) { const v = boomLight ** 2.2 * 36; lights[2].color.setRGB(v, v * .4, v * .1); } } else if (!fires.length) lights[2].color.setRGB(0, 0, 0);
     // lightning: three return strokes in under half a second, each along a slightly different path
-    let I = 0; for (const k of strikes) { k.t += dt; const a = k.at; let v = 0;
-      if (k.t < .6) { const st = k.t < .09 ? 0 : k.t < .2 ? 1 : 2, t0 = [0, .09, .2][st]; v = Math.exp(-(k.t - t0) * [26, 22, 11][st]) * [1, .75, .9][st]; if (k.jit !== st) { k.jit = st; k.sky.clear(); k.sky.path(a.x + k.sx, a.y + 85, a.z + k.sz, a.x, a.y, a.z, 7, .085, .2, 1, 11); if (st < 2) { const q = R(0, 6.283); k.sky.path(a.x + k.sx * .2, a.y + 17, a.z + k.sz * .2, a.x + cos(q) * 3, H(a.x + cos(q) * 3, a.z + sin(q) * 3), a.z + sin(q) * 3, 5, .1, .08, .6, 0); } k.sky.commit(); } k.sky.u.uI.value = v * 2.4; } else k.sky.mesh.visible = false;
-      if (k.arcs > 0) { k.arcs = Math.max(0, k.arcs - dt * .85); k.arcJit -= dt; if (k.arcJit <= 0) { k.arcJit = R(.03, .07); k.ground.clear(); const n = Math.ceil(k.arcs * 9); for (let i = 0; i < n; i++) { const q = R(0, 6.283), r0 = R(0, 1.2), r1 = r0 + R(.5, 2.6), q1 = q + R(-.8, .8), x0 = a.x + cos(q) * r0, z0 = a.z + sin(q) * r0, x1 = a.x + cos(q1) * r1, z1 = a.z + sin(q1) * r1; k.ground.path(x0, H(x0, z0) + R(.05, .5), z0, x1, H(x1, z1) + R(.05, .6), z1, 4, .2, .016, k.arcs * 1.3, 0); } k.ground.commit(); } } else k.ground.mesh.visible = false;
-      I = Math.max(I, v * Math.min(1, 60 / (camera.position.distanceTo(a) + 20))); if (k === last) { const V = lights[3]; if (v > .02 || k.arcs > 0) { const q = v * 70 + k.arcs * k.arcs * 5 * (random() < .7 ? 1 : .2); V.pos.set(a.x, a.y + 2.2, a.z); V.radius = 30 * Math.min(1, v + .35); V.color.setRGB(q * .5, q * .68, q); } else V.color.setRGB(0, 0, 0); } }
-    world.flash = I;
+    let I = 0; for (const k of strikes) { k.t += dt; const a = k.at; let v = 0; const U = k.sky.u;
+      if (k.t < .9) { const st = k.t < .1 ? 0 : k.t < .22 ? 1 : 2, t0 = [0, .1, .22][st];
+        if (k.jit < 0) { k.jit = 0; k.sky.clear(); k.sky.path(a.x + k.sx, a.y + 95, a.z + k.sz, a.x, a.y, a.z, 8, .078, .085, 1, 11); k.sky.commit(); }   // one channel, reused by every stroke, as in nature
+        if (k.t < 0) { U.uHead.value = Math.max(.02, 1 + k.t / LEAD); U.uI.value = .16; U.uHeat.value = .75; U.uW.value = .7; v = .03; }
+        else { U.uHead.value = 1; v = Math.exp(-(k.t - t0) * [15, 15, 6.5][st]) * [1, .7, .95][st]; U.uHeat.value = Math.min(1, v * 2.2); U.uI.value = Math.max(v * 1.7, .3 * Math.exp(-k.t * 4.5)); U.uW.value = .75 + v * .6; } } else k.sky.mesh.visible = false;
+      if (k.arcs > 0) { k.arcs = Math.max(0, k.arcs - dt * .85); k.arcJit -= dt; if (k.arcJit <= 0) { k.arcJit = R(.03, .07); k.ground.clear(); const n = Math.ceil(k.arcs * 9); for (let i = 0; i < n; i++) { const q = R(0, 6.283), r0 = R(0, 1.2), r1 = r0 + R(.5, 2.6), q1 = q + R(-.8, .8), x0 = a.x + cos(q) * r0, z0 = a.z + sin(q) * r0, x1 = a.x + cos(q1) * r1, z1 = a.z + sin(q1) * r1; k.ground.path(x0, H(x0, z0) + R(.05, .5), z0, x1, H(x1, z1) + R(.05, .6), z1, 4, .2, .006, k.arcs * .8, 1); } k.ground.commit(); } } else k.ground.mesh.visible = false;
+      I = Math.max(I, v * Math.min(1, 60 / (camera.position.distanceTo(a) + 20))); if (k === last) { const V = lights[3]; if (v > .02 || k.arcs > 0) { const q = Math.max(0, v) * 20 + k.arcs * k.arcs * 2 * (random() < .7 ? 1 : .2); V.pos.set(a.x, a.y + 2.6, a.z); V.radius = 11 + 9 * v; V.color.setRGB(q * .56, q * .64, q); } else V.color.setRGB(0, 0, 0); } }
+    world.flash = I * .42;
+    // the light goes out of the sky just before the strike, and seeps back afterwards
+    storm = Math.max(0, storm - dt * .62); gloom += ((storm > 0 ? Math.min(1, storm * 1.5) : 0) - gloom) * (1 - Math.exp(-(storm > .9 ? 16 : 5) * dt)); s.gloom = gloom; s.flash = I;
     // in the hand
     // (these particles live in the palm's own space, so they travel with the hand)
     view.palm.getWorldPosition(palmV); hx.origin.copy(palmV); hx.update(time); const pv = palmV; let r = 0, gC = 0, bC = 0;
     if (listening) { accH += dt * (26 + mic * 90); for (; accH > 1; accH--) { const a = R(0, 6.283), e = R(-1, 1), q = R(.1, .24), c = Math.sqrt(1 - e * e), x = cos(a) * c * q, y = e * q, z = sin(a) * c * q, w = random() < .5; hx.add(P.MOTE, x, y, z, -x, -y, -z, R(.45, 1), R(.0011, .0024), 0, 0, w ? 7 : 3, w ? 4.4 : 4.4, w ? 1.7 : 8); } const m = .25 + mic * .9; r += .5 * m; gC += .42 * m; bC += .42 * m; }
     palmBall.visible = palmFire > 0; if (palmFire > 0) { palmFire = Math.min(2, palmFire + dt * 6); palmBall.position.set(pv.x, pv.y + .01, pv.z - .05); const u = palmBall.material.uniforms; u.uT.value = time * 1.3; u.uS.value = .03 + (palmFire - 1) * .075; u.uV.value.set(0, .1, 0); for (acc += dt * 110; acc > 1; acc--) hx.add(P.FLAME, R(-.025, .025), R(-.02, .03), R(-.075, -.035), R(-.07, .07), R(.12, .45), R(-.3, -.05), R(.1, .24), R(.018, .038), 2, -.8, .8, .75, .7); r += 3.4; gC += 1.25; bC += .3; }
-    if (palmVolt > 0) { palmVolt = Math.max(0, palmVolt - dt * 1.7); flickT -= dt; if (flickT <= 0) { flickT = R(.025, .05); palmB.clear(); for (let i = 0; i < 6; i++) { const a = R(0, 6.283), q = R(.03, .1), b = R(0, 6.283); palmB.path(pv.x + R(-.02, .02), pv.y + R(-.02, .02), pv.z + R(-.02, .02), pv.x + cos(a) * q, pv.y + sin(b) * q, pv.z + sin(a) * q * .7, 4, .22, .0005, palmVolt, 0); } palmB.commit(); palmFl = random() < .75 ? 1 : .3; } const q = palmVolt * palmFl * 3; r += q * .5; gC += q * .7; bC += q * 1.15; } else palmB.mesh.visible = false;
-    r += I * 1.6; gC += I * 2; bC += I * 2.8; view.light.pos.copy(pv); view.light.color.setRGB(r, gC, bC);
+    if (palmVolt > 0) { palmVolt = Math.max(0, palmVolt - dt * 1.7); flickT -= dt; if (flickT <= 0) { flickT = R(.025, .05); palmB.clear(); for (let i = 0; i < 6; i++) { const a = R(0, 6.283), q = R(.03, .1), b = R(0, 6.283); palmB.path(pv.x + R(-.02, .02), pv.y + R(-.02, .02), pv.z + R(-.02, .02), pv.x + cos(a) * q, pv.y + sin(b) * q, pv.z + sin(a) * q * .7, 4, .22, .0003, palmVolt * .8, 1); } palmB.commit(); palmFl = random() < .75 ? 1 : .3; } const q = palmVolt * palmFl * 3; r += q * .5; gC += q * .7; bC += q * 1.15; } else palmB.mesh.visible = false;
+    r += I * .7; gC += I * .85; bC += I * 1.3; view.light.pos.copy(pv); view.light.color.setRGB(r, gC, bC);
     view.bookGlow.fire += ((palmFire > 0 ? 1 : 0) - view.bookGlow.fire) * Math.min(1, dt * (palmFire > 0 ? 30 : 1.6)); view.bookGlow.lightning += ((palmVolt > .3 ? 1 : 0) - view.bookGlow.lightning) * Math.min(1, dt * (palmVolt > .3 ? 30 : 1.6));
     shock = Math.max(0, shock - dt * 2.4); s.shock = shock * .22;
   }
