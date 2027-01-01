@@ -45,16 +45,23 @@ export function createBodies(G) {
     // stuck: try sideways, then hop
     const moved = Math.hypot(b.vel.x, b.vel.z); if ((gx || gz) && moved < .5) { m.stuck = (m.stuck || 0) + dt; if (m.stuck > .5) { b.hop = true; m.strafe = -m.strafe; m.stuck = 0; m.side = .6; } } else m.stuck = 0; if (m.side > 0) { m.side -= dt; const t = gx; gx = gx * .3 - gz * m.strafe; gz = gz * .3 + t * m.strafe; } if ((m.jump -= dt) < 0) { m.jump = R(2.5, 8); if (d < 30) b.hop = true; }
     b.want = { x: gx * sp, z: gz * sp }; b.lookYaw = f && m.sees ? m.yaw : gx || gz ? Math.atan2(-gx, -gz) : b.yaw;
+    // eyes before hands: a new face takes a moment, and so does one that just stepped into view
+    if (f && m.sees) { if (m.eye !== f || G.now() - m.eyeAt > 1.2) { m.eye = f; b.next = Math.max(b.next, R(.7, 1.5)); } m.eyeAt = G.now(); }
     if (b.next > 0 || b.muted > 0 || !G.match?.live?.()) return; b.next = .25;
     if (b.hp < 50 && can(b, 'heal') && (!m.sees || Math.random() < .3)) return fire(b, 'heal', self(b)); const hurtMate = players.list.find(c => c !== b && !c.copy && !c.down && !players.foes(b, c) && c.team && c.hp < 50 && c.pos.distanceTo(b.pos) < 25 && see(b, c)); if (hurtMate && can(b, 'heal') && Math.random() < .4) return fire(b, 'heal', { ...self(b), t: hurtMate });
     if (!f || !m.sees || d > 62) return; if (b.calm < .6 && can(b, 'shield') && Math.random() < .6) return fire(b, 'shield', self(b)); if (b.calm < .5 && d < 9 && can(b, 'stonewall') && Math.random() < .4) return fire(b, 'stonewall', point(b, f, 0)); if (b.calm < .4 && can(b, 'blink') && Math.random() < .3) { const a = b.yaw + (Math.random() < .5 ? 1.6 : -1.6); return fire(b, 'blink', null, { x: b.pos.x - Math.sin(a) * 20, y: b.pos.y + 2, z: b.pos.z - Math.cos(a) * 20 }); }
     const pool = ['fire', 'fire', 'lightning', 'lightning', 'freeze', 'meteor']; if (f.frozen > 0 || f.kind === 'monster') pool.push('meteor', 'meteor', 'meteor'); if (f.kind === 'crystal') { pool.length = 0; pool.push('fire', 'fire', 'lightning', 'meteor'); } else if (f.kind !== 'monster' && Math.random() < .22) { pool.length = 0; pool.push('silence', 'copy', 'cloak', 'link'); } const k = pool[Math.random() * pool.length | 0]; if (!can(b, k) || (k === 'silence' && f.copy)) { b.next = .12; return; }
-    fire(b, k, SPELL[k].aim === 'foe' || k === 'link' ? point(b, f, k === 'silence' || k === 'link' ? 0 : f.kind === 'crystal' ? .08 : .36) : self(b));
+    fire(b, k, SPELL[k].aim === 'foe' || k === 'link' ? point(b, f, k) : self(b));
   }
   const can = (b, k) => !((b.ready[k] || 0) > 0), self = b => ({ t: null, x: b.pos.x, y: b.pos.y, z: b.pos.z, d: 1, lx: -Math.sin(b.yaw), ly: 0, lz: -Math.cos(b.yaw), nx: 0, ny: 1, nz: 0, kind: 'ground' });
-  // a bot aims like a person: often right at you, sometimes a step beside you
-  function point(b, f, miss) { const bad = Math.random() < miss, e = bad ? 2.6 : 0, x = f.pos.x + err(e), z = f.pos.z + err(e), y = bad ? solid.floor(x, z, f.pos.y + 1) + .3 : f.pos.y + f.h * .5, dx = x - b.pos.x, dy = y - b.pos.y - 1.6, dz = z - b.pos.z, l = Math.hypot(dx, dy, dz) || 1; return { t: bad ? null : f, x, y, z, d: l, lx: dx / l, ly: dy / l, lz: dz / l, nx: 0, ny: 1, nz: 0, kind: 'ground' }; }
-  function fire(b, k, A, aimAt = null) { b.ready[k] = SPELL[k].rest * 1.25; b.next = R(2.5, 3.9); if (A && !aimAt && (A.t !== b)) { b.yaw = Math.atan2(-A.lx, -A.lz); b.lookYaw = b.yaw; } b.aimAt = aimAt; const a = spells.cast(b, k, A); b.aimAt = null; copyCast(b, k, a); }
+  // a bot aims like a person: fair up close, poor far away, worse at somebody who keeps moving or while it runs itself. A miss goes wide, mostly behind a runner
+  function point(b, f, k) {
+    const d0 = f.pos.distanceTo(b.pos), run = f.vel ? Math.hypot(f.vel.x, f.vel.z) : 0, own = Math.hypot(b.vel.x, b.vel.z), still = f.kind === 'crystal';
+    const hit = still ? .8 : Math.max(.1, .62 - d0 * .011 - Math.min(6, run) * .05 - own * .015 - (k === 'lightning' ? .08 : 0) + (f.frozen > 0 ? .3 : 0)), bad = Math.random() > hit;
+    let x = f.pos.x, z = f.pos.z; if (bad) { const a = R(0, 6.283), r = R(2.4, 4) + d0 * .05; x += Math.cos(a) * r - (run > 1 ? f.vel.x * .35 : 0); z += Math.sin(a) * r - (run > 1 ? f.vel.z * .35 : 0); }
+    const y = bad ? solid.floor(x, z, f.pos.y + 1) + .3 : f.pos.y + f.h * .5, dx = x - b.pos.x, dy = y - b.pos.y - 1.6, dz = z - b.pos.z, l = Math.hypot(dx, dy, dz) || 1; return { t: bad ? null : f, x, y, z, d: l, lx: dx / l, ly: dy / l, lz: dz / l, nx: 0, ny: 1, nz: 0, kind: 'ground' };
+  }
+  function fire(b, k, A, aimAt = null) { b.ready[k] = SPELL[k].rest * 1.5; b.next = R(3.1, 5.6); if (A && !aimAt && (A.t !== b)) { b.yaw = Math.atan2(-A.lx, -A.lz); b.lookYaw = b.yaw; } b.aimAt = aimAt; const a = spells.cast(b, k, A); b.aimAt = null; copyCast(b, k, a); }
   s.fire = fire;
 
   function update(dt, time) {

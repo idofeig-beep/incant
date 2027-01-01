@@ -25,6 +25,7 @@ export function sounds(tok) { let r = memo.get(tok); if (r) return r; const e = 
 // spell: [label, threshold, ...ways to say it]
 export function createMatcher(table) {
   const P = []; for (const [label, max, ...ways] of table) for (const w of ways) { const [s, extra = 0] = w.split('|'); P.push({ label, max, extra: +extra, t: s.trim().split(/ +/).map(x => ID.get(x)) }); }
+  const base = P.length, learn = ways => { P.length = base; for (const [label, w] of ways) { const row = table.find(t => t[0] === label), t = String(w).trim().split(/ +/).map(x => ID.get(x)); if (row && t.length > 1 && t.length < 24 && !t.includes(undefined)) P.push({ label, max: row[1], extra: 0, t }); } };   // how this player says it
   let prev = new Float32Array(64), cur = new Float32Array(64);
   // distance of the whole phrase `h` to way `t`, per sound
   function dist(h, a, b, t) {
@@ -33,5 +34,5 @@ export function createMatcher(table) {
     return prev[n] / (n + .9);
   }
   // best spell for h[a..b); second = the nearest different spell, so close calls can be judged
-  return { labels: table.map(t => t[0]), best(h, a = 0, b = h.length, out = {}) { let d = 9, d2 = 9, l = null, l2 = null, mx = 0; for (const p of P) { const x = dist(h, a, b, p.t) + p.extra; if (x < d) { if (p.label !== l) { d2 = d; l2 = l; } d = x; l = p.label; mx = p.max; } else if (x < d2 && p.label !== l) { d2 = x; l2 = p.label; } } out.label = l; out.d = d; out.max = mx; out.second = l2; out.d2 = d2; out.sure = Math.max(0, Math.min(1, 1 - d / .8)); return out; } };
+  return { learn, spell: h => h.map(i => NAMES[i]).join(' '), labels: table.map(t => t[0]), best(h, a = 0, b = h.length, out = {}) { let d = 9, d2 = 9, l = null, l2 = null, mx = 0; for (const p of P) { const x = dist(h, a, b, p.t) + p.extra; if (x < d) { if (p.label !== l) { d2 = d; l2 = l; } d = x; l = p.label; mx = p.max; } else if (x < d2 && p.label !== l) { d2 = x; l2 = p.label; } } out.label = l; out.d = d; out.max = mx; out.second = l2; out.d2 = d2; out.sure = Math.max(0, Math.min(1, 1 - d / .8)); return out; } };
 }

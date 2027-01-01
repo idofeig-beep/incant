@@ -2,8 +2,8 @@ console.log = () => {};
 // Runs the spell listener off the main thread so it can never cost a frame.
 import { initEars, createOnlineRecognizer, OnlineRecognizerTypes, createOnlineRecognizerConfig } from '../vendor/ears/ears.js';
 import { loadData } from '../vendor/ears/preloader.js';
-import { createEar } from './ear.js?2de229de';
-let ear = null, open = 0, rate = 48000, mode = 'hold', bar = 1;
+import { createEar } from './ear.js?bae28684';
+let ear = null, ways = [], open = 0, rate = 48000, mode = 'hold', bar = 1;
 self.onmessage = async ({ data: m }) => {
   try {
     if (m.type === 'init') {
@@ -11,9 +11,11 @@ self.onmessage = async ({ data: m }) => {
       const mod = await initEars(wasm), meta = { files: [{ filename: '/encoder.onnx', start: 0, end: 4600657 }, { filename: '/decoder.onnx', start: 4600657, end: 5360486 }, { filename: '/joiner.onnx', start: 5360486, end: 5447115 }, { filename: '/tokens.txt', start: 5447115, end: 5449043 }], remote_package_size: 5449043 };
       loadData({ module: mod, data: bin, metadata: meta });
       const c = createOnlineRecognizerConfig(OnlineRecognizerTypes.Transducer); c.modelConfig.debug = 0; c.enableEndpoint = 0;
-      ear = createEar({ recognizer: createOnlineRecognizer(mod, c), spells: m.spells, rate, emit: o => postMessage(o) }); ear.warm(); ear.mode = mode; ear.bar = bar; if (open) ear.start(open); postMessage({ type: 'ready' });
+      // the words to expect: when a sound could be two things, the one that belongs to a spell wins
+      c.decodingMethod = 'modified_beam_search'; c.maxActivePaths = 4; c.hotwordsScore = 1.5; c.hotwordsBuf = 'F AY1 ER0 B AO2 L|F AY1 R B AO2 L|L AY1 T N IH0 NG|M IY1 T IY0 ER0|SH IY1 L D|S T OW1 N W AO2 L|B L IH1 NG K|F L AY1|HH IY1 L|ER0 AY1 Z|AH0 R AY1 Z|L IH1 NG K|S AY1 L AH0 N S|K AA1 P IY0|K L OW1 K|F R IY1 Z'.split('|').join('\n'); c.hotwordsBufSize = c.hotwordsBuf.length;
+      ear = createEar({ recognizer: createOnlineRecognizer(mod, c), spells: m.spells, rate, emit: o => postMessage(o) }); ear.learn(ways); ear.warm(); ear.mode = mode; ear.bar = bar; if (open) ear.start(open); postMessage({ type: 'ready' });
     } else if (m.type === 'rate') { rate = m.rate; if (ear) ear.rate = rate; }
-    else if (m.type === 'mode') { mode = m.mode; bar = m.bar; if (ear) { ear.mode = mode; ear.bar = bar; } }
+    else if (m.type === 'learn') { ways = m.ways; ear?.learn(ways); } else if (m.type === 'mode') { mode = m.mode; bar = m.bar; if (ear) { ear.mode = mode; ear.bar = bar; } }
     else if (m.type === 'start') { open = m.press; ear?.start(m.press); } else if (m.type === 'stop') { open = 0; ear?.stop(); }
     else if (m.type === 'audio' && ear) { const n = m.pcm.length / 2; ear.feed(m.pcm.subarray(0, n), m.pcm.subarray(n)); }
   } catch (e) { postMessage({ type: 'error', message: String(e && e.message || e) }); }
