@@ -35,7 +35,7 @@ export function createCombat(G) {
     if (marker > 0 && (marker -= dt) <= 0) dot.classList.remove('hit');
     for (const b of players.list) { if (!b.own) { for (const k of ['frozen', 'muted', 'cloaked', 'fly']) b[k] = Math.max(0, b[k] - dt); continue; }
       b.calm += dt; for (const k of ['frozen', 'muted', 'cloaked', 'shown', 'fly', 'slow', 'safe', 'shieldT']) if (b[k] > 0) b[k] = Math.max(0, b[k] - dt); if (b.shield > 0 && b.shieldT <= 0) { b.shield = 0; } if (b.link && ((b.link.t -= dt) <= 0 || !players.get(b.link.id) || players.get(b.link.id).down)) b.link = null;
-      if (b.down) b.downT += dt; else if (b.calm > 7 && b.hp < b.max && !b.copy) { b.hp = Math.min(b.max, b.hp + 12 * dt); if (b === me) draw(); } }
+      if (b.down) b.downT += dt; }   // wounds stay until somebody heals them: no health comes back by itself
     if (show > 0 && (show -= dt) <= 0) el.classList.remove('on');
     const g = me.down ? Math.max(0, 1 - me.downT * 1.6) : 0; fx.update(dt, t, g, camera.aspect, { ice: me.frozen > 0 ? 1 : 0, hush: me.muted > 0 ? 1 : 0, veil: me.cloaked > 0 ? 1 : 0, ward: me.shield > 0 ? .4 + .6 * me.shield / SHIELD : 0 });
   }
