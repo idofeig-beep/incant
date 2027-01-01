@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 const VS = `precision highp float; in vec3 position; out vec2 v; void main(){ v=position.xy*.5+.5; gl_Position=vec4(position.xy,0.,1.); }`;
 const HEAD = `precision highp float; precision highp sampler2D; in vec2 v; layout(location=0) out vec4 o; uniform sampler2D tA; uniform vec2 uT;\n`;
-const DOWN = HEAD + `uniform float uFirst; vec3 s(float x,float y){ vec3 c=texture(tA,v+vec2(x,y)*uT).rgb; return uFirst>.5?min(c,vec3(60.))/(1.+max(c.r,max(c.g,c.b))*.10):c; }
+const DOWN = HEAD + `uniform float uFirst; vec3 s(float x,float y){ vec3 c=texture(tA,v+vec2(x,y)*uT).rgb; if(uFirst>.5&&!(c.r+c.g+c.b>=0.)) c=vec3(0.); return uFirst>.5?min(max(c,vec3(0.)),vec3(60.))/(1.+max(c.r,max(c.g,c.b))*.10):c; }
 void main(){ vec3 c=s(0.,0.)*.5+(s(-1.,-1.)+s(1.,-1.)+s(-1.,1.)+s(1.,1.))*.125; if(uFirst>.5){ float l=max(c.r,max(c.g,c.b)); c*=smoothstep(.55,2.6,l)*.92+.08; } o=vec4(c,1.); }`;
 const UP = HEAD + `uniform sampler2D tB; uniform float uK; void main(){ vec2 d=uT; vec3 c=texture(tA,v).rgb*4.; c+=(texture(tA,v+vec2(d.x,0.)).rgb+texture(tA,v-vec2(d.x,0.)).rgb+texture(tA,v+vec2(0.,d.y)).rgb+texture(tA,v-vec2(0.,d.y)).rgb)*2.; c+=texture(tA,v+d).rgb+texture(tA,v-d).rgb+texture(tA,v+vec2(d.x,-d.y)).rgb+texture(tA,v+vec2(-d.x,d.y)).rgb; o=vec4(c/16.*uK+texture(tB,v).rgb,1.); }`;
 const FINAL = (lite) => HEAD + (lite ? '#define LITE\n' : '') + `uniform sampler2D tBloom,tSoft; uniform float uTime,uShock,uFlash,uListen,uExp,uSharp,uAspect,uGloom;
@@ -14,7 +14,7 @@ void main(){ vec2 q=v-.5; float r2=dot(q*vec2(uAspect,1.)*.9,q*vec2(uAspect,1.)*
 #ifndef LITE
   if(uSharp>0.){ vec3 m=(texture(tA,v+vec2(uT.x,0.)).rgb+texture(tA,v-vec2(uT.x,0.)).rgb+texture(tA,v+vec2(0.,uT.y)).rgb+texture(tA,v-vec2(0.,uT.y)).rgb)*.25; vec3 d=c-m; c=max(c+d*uSharp/(1.+abs(d)*4.),0.); }
 #endif
-  c+=texture(tBloom,v).rgb*.085;
+  c=max(c,vec3(0.)); c+=max(texture(tBloom,v).rgb,vec3(0.))*.085;   // one bad pixel must never grow into a black square
 #ifndef LITE
   // faint ghosts from the brightest light
   vec2 g=-q; vec3 gh=texture(tSoft,.5+g*.55).rgb*vec3(.5,.9,.6)+texture(tSoft,.5+g*1.35).rgb*vec3(.9,.45,.3)*.6; c+=gh*.0045*smoothstep(1.,.3,length(q)*1.2);
