@@ -15,7 +15,7 @@ Play: https://idofeig-beep.github.io/incant/
 Modes:
 
 - **Free field**: no score.
-- **Soulbound**: two teams. Whoever falls leaves a soul. A friend who looks at it and says "Arise" brings them back; after 15 seconds the fallen may also return alone. Play it 1v1, 2v2, 3v3 or 4v4, with people or bots.
+- **Soulbound**: two teams, each with a crystal in its own castle. Break the other team's crystal to win, and keep yours standing. After ten minutes the crystal with more left wins. Whoever falls leaves a soul. A friend who looks at it and says "Arise" brings them back; after 15 seconds the fallen may also return alone. Play it 1v1, 2v2, 3v3 or 4v4, with people or bots.
 - **Waves**: ten waves of monsters want the ward in the ring of stones. Hold it alone, with bots or with friends.
 - **Playtest with bots**: two wizards cast at the same ring every four seconds (Tab lets you choose what), two more just stand there to be hit.
 
