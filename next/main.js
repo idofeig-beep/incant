@@ -17,6 +17,7 @@ import { createCombat } from './combat.js';
 import { createBodies, GAP } from './bodies.js';
 import { createTest } from './playtest.js';
 import { createHorde } from './horde.js';
+import { createCrystals } from './crystals.js';
 import { createMatch, MODE_INFO } from './match.js';
 import { createProgress } from './progress.js';
 import { createTouch, isTouch } from './touch.js';
@@ -53,7 +54,7 @@ const sunYaw = Math.atan2(-world.sunDir.x, -world.sunDir.z); player.yaw = sunYaw
 // ---- everything the parts need to know about each other
 const G = { world, map, solid, walls, net, players, player, avatars, audio, view, camera, message, playing: () => playing };
 G.shadeAt = b => map ? shadeAt(b) : 1; G.spells = createSpells(G); const spells = G.spells; G.combat = createCombat(G); const combat = G.combat; G.bodies = createBodies(G); const bodies = G.bodies; G.copies = bodies;
-const progress = G.progress = createProgress(store); G.match = createMatch(G); const match = G.match, test = createTest(G); G.horde = createHorde(G, null);
+G.crystals = solid.crystals = createCrystals(G); const progress = G.progress = createProgress(store); G.match = createMatch(G); const match = G.match, test = createTest(G); G.horde = createHorde(G, null);
 match.hitFlagAt = null; const wireHorde = () => { const F0 = map?.spawns.flag || { x: 25, z: 17 }; G.horde.flag = { x: F0.x, z: F0.z, y: world.height(F0.x, F0.z) }; G.horde.onFlag = d => match.hitFlag(d); G.horde.onKill = (b, by) => { const k = players.get(by), root = k ? (k.copy ? k.of : k.id) : by; if (root === me.id) match.stats.kills++; else if (root) net.to(String(root).split(':')[0], { k: 'mk', b: root }); }; }; wireHorde();
 players.onDown = (b, down) => { if (!down) spells.vanish(b.pos, false); };
 
@@ -141,6 +142,7 @@ Object.assign(net.on, {
     // rules and bookkeeping first: these are never dropped
     if (k === 'ms') { if (isHost) match.read(m); return; } if (k === 'wiped') { if (isHost) match.wipe(m.t === 2 ? 2 : 1); return; } if (k === 'wave') { if (isHost) match.waveStarts(Math.min(99, m.w | 0)); return; } if (k === 'calm') { if (isHost) message(`Wave ${m.w | 0} is over. Breathe`, 3); return; } if (k === 'mk') { if (isHost) match.stats.kills++; return; }
     if (k === 'map') { if (isHost && typeof m.s === 'string' && m.s.length < 80000) map?.load(m.s); return; } if (k === 'mh' || k === 'ma' || k === 'orb') { G.horde.event(m, p.id); return; }
+    if (k === 'ch') { if (net.isHost()) match.hitCrystal(m.t === 2 ? 2 : 1, +m.d || 0); return; }
     if (k === 'bot') { const i = m.n | 0; if (i > 1 && i < 9) { const q = players.add(p.id + ':' + i, { bot: true, name: clean(m.name, 16) || 'Bot', team: m.team === 2 ? 2 : m.team === 1 ? 1 : 0, look: safeLook(m.look, avatars) }); players.rename(q); q.buf = p.actors?.get(i)?.buf || null; } return; }
     if (k === 'cpy') { const i = m.n | 0, of = bodyOf(p, n); if (i > 0 && i < 17 && of && v3(m.p)) { const id = p.id + ':' + i; if (players.get(id)) players.remove(id); const q = players.add(id, { copy: true, of: of.id, name: of.name, team: of.team, look: of.look, max: 60, hp: 60 }); const A = p.actors?.get(i); if (A) A.buf.length = 0; q.buf = A?.buf || null; q.pos.set(...m.p); q.fx.ghost = 1; bodies.copyFx(q.pos); } return; }
     if (k === 'gone') { const q = bodyOf(p, m.n | 0); if (q && (q.copy || q.bot)) { if (q.copy && !q.down) spells.vanish(q.pos, false); players.remove(q.id); } return; }
@@ -194,7 +196,7 @@ function simulate(dt) {
   // the hour comes from the real clock, so everyone in a lobby shares the same sky. One full day is 12 minutes.
   if (cycling) { world.timeOfDay = (Date.now() / 720000 + .18) % 1; if (avatars.tune) avatars.tune.amb = .12 + .88 * world.envIntensity; }
   time += dt; if (queued) { if (time > queued.t || me.down) queued = null; else if (time >= Math.max(gapAt, readyAt[queued.label])) heard(queued.label, queued.second); }
-  const open = castMode === 'open', hear = holding || (open && playing && voice.level > .2); player.update(dt); combat.update(dt, time); bodies.update(dt, time); test.update(dt, time, playing); G.horde.update(dt, time); match.update(dt); audio.duck(holding); acoustics(dt); if (playing) audio.weather(time, here); const inMenu = (!entered || (!playing && (menu.screen === 'look' || menu.screen === 'prac'))) && !match.staged, stage = match.staged && entered;
+  const open = castMode === 'open', hear = holding || (open && playing && voice.level > .2); player.update(dt); combat.update(dt, time); bodies.update(dt, time); test.update(dt, time, playing); G.horde.update(dt, time); G.crystals.update(dt, time); match.update(dt); audio.duck(holding); acoustics(dt); if (playing) audio.weather(time, here); const inMenu = (!entered || (!playing && (menu.screen === 'look' || menu.screen === 'prac'))) && !match.staged, stage = match.staged && entered;
   me.seenFromOutside = inMenu || stage || player.ghost; if (stage) stageCamera(dt); else if (inMenu) menuCamera(dt); else self.group.visible = false; view.scene.visible = view.fxScene.visible = !inMenu && !stage && !player.ghost; if (player.ghost) view.fxScene.visible = false;
   players.stage = stage ? match.stagePos : null; players.update(dt, playing && !stage); avatars.flash = world.flash; if (map) for (const b of players.list) if (b.av?.group.visible && b.av.fx) { b.av.fx.shade = shadeAt(b); const q = b.av.fx.glow ||= [0, 0, 0]; q[0] = b.glow.r; q[1] = b.glow.g; q[2] = b.glow.b; }
   if ((netT += dt) > 1 / 30 && net.peers.size) { netT %= 1 / 30; for (const b of players.list) if (b.own) net.sendState(b === me ? 0 : +b.id.slice(b.owner.length + 1), b, flagsOf(b), b === me ? (voice.muted ? 0 : voice.level) : 0); }
@@ -236,7 +238,7 @@ const warmRT = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, 
 window.__game = { G, me, combat, bodies, match, test, playtest, touch, net, players, avatars, menu, self, look, enter, world, map, solid, walls, view, post, player, spells, audio, voice, camera, renderer, perf, progress, simulate, draw, heard, readyAt, reset, set playing(v) { playing = v; }, hold(v) { playing = true; hold(v); playing = false; }, setPlaying, get time() { return time; } };
 go.textContent = 'Loading 95%';
 // First visit: every shader takes the driver a moment, so the menu only waits for the field and the wizards. The buildings follow right behind it
-const mapReady = (async () => { mapRoot.visible = false; const fx = [spells.particles.mesh, ...spells.meshes, mapRoot]; for (const m of fx) world.scene.remove(m); await warm([[world.scene, camera]]); for (const m of fx) world.scene.add(m); return async () => { const was = []; mapRoot.traverse(o => { if (o !== mapRoot && !o.visible) { was.push(o); o.visible = true; } }); const old = renderer.getRenderTarget(); renderer.setRenderTarget(post.target); const job = renderer.compileAsync(mapRoot, camera, world.scene); for (const o of was) o.visible = false; renderer.setRenderTarget(old); await job; mapRoot.visible = true; mark('land'); }; })(), showMap = await mapReady;
+const mapReady = (async () => { mapRoot.visible = false; const fx = [spells.particles.mesh, ...spells.meshes, ...G.crystals.meshes, mapRoot]; for (const m of fx) world.scene.remove(m); await warm([[world.scene, camera]]); for (const m of fx) world.scene.add(m); return async () => { const was = []; mapRoot.traverse(o => { if (o !== mapRoot && !o.visible) { was.push(o); o.visible = true; } }); const old = renderer.getRenderTarget(); renderer.setRenderTarget(post.target); const job = renderer.compileAsync(mapRoot, camera, world.scene); for (const o of was) o.visible = false; renderer.setRenderTarget(old); await job; mapRoot.visible = true; mark('land'); }; })(), showMap = await mapReady;
 await refresh; if (map) match.spot(); simulate(.004); draw(.004); mark('menu');
 const handsReady = (async () => {
   await showMap();

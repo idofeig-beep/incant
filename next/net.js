@@ -9,7 +9,7 @@ const num = (x, a, b, d = 0) => Number.isFinite(x = +x) ? Math.max(a, Math.min(b
 
 export function createNet({ local = false } = {}) {
   const me = rid(10), relay = createRelay({ local }), n = { me, relay, lobby: null, peers: new Map(), lobbies: new Map(), status: '', on: {}, profile: {}, track: null };
-  const emit = (e, ...a) => n.on[e]?.(...a); let members = [], beat = 0, lastOut = 0, searching = false, joining = null, watching = false, version = 3;
+  const emit = (e, ...a) => n.on[e]?.(...a); let members = [], beat = 0, lastOut = 0, searching = false, joining = null, watching = false, version = 4;
   relay.onState = c => emit('relay', c);
   relay.subscribe(`${V}/p/${me}`, signal);
 

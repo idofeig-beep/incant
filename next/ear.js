@@ -4,8 +4,8 @@ import { createMatcher, sounds } from './spell-match.js';
 const level = (p, pk, mx, dec) => { let m = 0; for (let i = 0; i < p.length; i++) { const x = p[i]; if (x !== x) p[i] = 0; else if (x > m) m = x; else if (-x > m) m = -x; } pk = Math.max(m, pk * dec, .003); const g = Math.min(mx, .5 / pk); for (let i = 0; i < p.length; i++) { const v = p[i] * g; p[i] = v > 1 ? 1 : v < -1 ? -1 : v; } return [pk, m]; };   // quiet talkers up, shouting down
 let G0 = [40, .985], G1 = [12, .985]; export const tune = (a, b) => { G0 = a; G1 = b; };   // how far quiet talkers are raised, and how fast that lets go
 export function createEar({ recognizer, spells, rate = 48000, emit }) {
-  const M = createMatcher(spells), lanes = [0, 1].map(() => ({ st: recognizer.createStream(), pk: .02, n: 0, h: [], calm: 0, out: {} })), e = { rate, live: false, mode: 'hold', bar: 1, feed, start, stop, reset, warm }; let press = 0, quiet = 0, spoke = 0, before = 1, lead = 1, said = false; const A = {}, B = {};
-  function reset() { for (const l of lanes) { recognizer.reset(l.st); l.h.length = l.n = 0; l.calm = 0; } quiet = spoke = 0; said = false; }
+  const M = createMatcher(spells), lanes = [0, 1].map(() => ({ st: recognizer.createStream(), pk: .02, n: 0, h: [], calm: 0, out: {} })), e = { rate, live: false, mode: 'hold', bar: 1, feed, start, stop, reset, warm }; let own = 0, floor = .0006, press = 0, quiet = 0, spoke = 0, before = 1, lead = 1, said = false; const A = {}, B = {};
+  function reset() { for (const l of lanes) { recognizer.reset(l.st); l.h.length = l.n = 0; l.calm = 0; } quiet = spoke = own = 0; said = false; }
   function warm() { const z = new Float32Array(4800); for (let i = 0; i < 6; i++) for (const l of lanes) { l.st.acceptWaveform(48000, z); while (recognizer.isReady(l.st)) recognizer.decode(l.st); } reset(); }
   function start(p) { press = p; reset(); lead = before = 1; e.live = true; }
   function stop() { if (e.live && e.mode === 'hold') judge(true); e.live = false; }
@@ -16,11 +16,15 @@ export function createEar({ recognizer, spells, rate = 48000, emit }) {
     if (!lanes[0].h.length && !lanes[1].h.length) { if (spoke > .12 && force && !said) emit({ type: 'said', label: null, sure: 0, ok: false, press }); return false; }
     const r = best(); let max = r.max * e.bar; if (e.mode === 'open') max *= .82; let ok = !!r.label && r.d < max && !(r.d2 - r.d < .02 && r.d > .22);
     if (e.mode === 'open' && (r.tail || spoke > 1.7 || lead < .18)) ok = false;   // when the mic is always open, a spell has to stand on its own
+    if (own < .13) ok = false;   // somebody else's voice, the speakers or a bump on the desk: not you
     const close = r.d2 - r.d < .12 ? r.second : null; emit({ type: ok ? 'heard' : 'said', label: r.label, second: close, sure: 1 - Math.min(1, r.d / .8), d: r.d, ok, press }); said = true; return ok;
   }
   // a = cleaned microphone, b = untouched microphone, both `rate` samples a second
   function feed(a, b) {
-    if (!e.live) return; const dt = a.length / e.rate; let lv; [lanes[0].pk] = level(a, lanes[0].pk, G0[0], G0[1]); [lanes[1].pk, lv] = level(b, lanes[1].pk, G1[0], G1[1]); const loud = lv > lanes[1].pk * .25 && lv > .006;
+    if (!e.live) return; const dt = a.length / e.rate; let lv;
+    // is it really you? The cleaned microphone has the speakers and the room taken out, so your voice must be there too, well above its own silence
+    let sa = 0, sb = 0; for (let i = 0; i < a.length; i += 2) { sa += a[i] * a[i]; sb += b[i] * b[i]; } sa = Math.sqrt(sa * 2 / a.length) || 0; sb = Math.sqrt(sb * 2 / b.length) || 0; floor += (Math.min(sa, .02) - floor) * (sa < floor ? .3 : .004); if (sa > Math.max(.0016, floor * 2.4) && sa > sb * .16) own += dt;
+    [lanes[0].pk] = level(a, lanes[0].pk, G0[0], G0[1]); [lanes[1].pk, lv] = level(b, lanes[1].pk, G1[0], G1[1]); const loud = lv > lanes[1].pk * .25 && lv > .006;
     if (loud) { if (!spoke) lead = before; spoke += dt; quiet = 0; } else { quiet += dt; before = spoke ? 0 : Math.min(2, before + dt); }
     for (let i = 0; i < 2; i++) { const l = lanes[i]; l.calm += dt; l.st.acceptWaveform(e.rate, i ? b : a); let moved = false; while (recognizer.isReady(l.st)) { recognizer.decode(l.st); moved = true; } if (!moved) continue; const t = recognizer.getResult(l.st).tokens || []; if (t.length !== l.n) { for (let k = l.n; k < t.length; k++) for (const s of sounds(t[k])) l.h.push(s); l.n = t.length; l.calm = 0; } }
     const any = lanes[0].h.length || lanes[1].h.length, calm = Math.min(lanes[0].h.length ? lanes[0].calm : 9, lanes[1].h.length ? lanes[1].calm : 9);

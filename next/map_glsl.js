@@ -23,6 +23,9 @@ const MATS = [
   ['.560,.480,.350', '.860,.790,.640', 3, 1.8, .5, 0],  // 19 bone, wax, paper
   ['.100,.300,.420', '.420,.220,.640', 5, .7, .1, 0],   // 20 crystal
   ['.330,.150,.075', '.560,.330,.190', 3, 1.6, .6, 0],  // 21 clay
+  ['.300,.170,.110', '.520,.325,.215', 0, .62, .9, 0],  // 22 the second castle's stone, baked red by the fire
+  ['.230,.062,.028', '.470,.170,.070', 7, .9, .75, 0],  // 23 its roof tiles
+  ['.190,.130,.095', '.380,.275,.205', 0, .75, .85, 0], // 24 its paving
 ];
 const PAINT = ['.42,.055,.045', '.050,.10,.30', '.055,.20,.085', '.70,.44,.10', '.40,.19,.07', '.145,.055,.185', '.10,.27,.30', '.62,.55,.42', '.09,.06,.05', '.55,.20,.05', '.16,.22,.10', '.48,.32,.30', '.03,.045,.12', '.72,.62,.30', '.26,.12,.05', '.55,.55,.52'];
 const list = (n, t, f) => `const ${t} ${n}[${MATS.length}]=${t}[](${MATS.map(f).join(',')});`, v3 = s => `vec3(${s})`, fl = v => Number(v).toFixed(3);
@@ -81,7 +84,7 @@ void main(){ int id=int(iId.x+.5), mat=int(iM.x*255.+.5), bits=int(iM.w*255.+.5)
       if(tb_<0.){ o.xz+=v.xz*T; o.y+=v.y*T-.5*G*T*T; o.y=max(o.y,terrain(o.xz).x+mh*.5); } else { float vb=min(3.2,abs(v.y-G*Tl))*.26; o.xz+=v.xz*Tl+v.xz*Tl*.18*(1.-exp(-tb_*5.)); o.y=yg+max(0.,vb*tb_-.5*G*tb_*tb_); }
       vec3 ax=normalize(vec3(r2-.5,r3-.5,r1-.5)+1e-3); vec4 qt=qmul(qax(ax,(2.+7.*r1)*min(T,Tl)*(.5+st)),q); vec4 qr=qax(vec3(0.,1.,0.),r2*6.28); qr=qmul(qr,qax(normalize(vec3(1.,0.,r3)),(r1-.5)*.5)); if(hs.z<=hs.y&&hs.z<=hs.x) qr=qmul(qr,qax(vec3(1.,0.,0.),1.5708)); if(dot(qr,qt)<0.) qr=-qr; q=normalize(mix(qt,qr,smoothstep(-.12,.22,tb_)));
       float keep=(flg&2)!=0?1.:step(fract(seed*101.3+.07),mat==12||mat==6?.0:full?.34:.55); if(keep<.5){ float w=smoothstep(2.6+r1*2.,5.5+r1*2.,tb_); o.y-=w*mh*2.6; gone=1.-step(.999,w); } c=o; air=1.; if(mat==12) gone=min(gone,1.-step(.9,T*2.)); }
-  } else { vec4 s5=ps(id,5); float t=uTime-s5.x; if(t<.35&&s5.y>0.){ c+=(h3-.5)*.05*s5.y*exp(-t*9.)*sin(t*70.+h3.x*9.); } if(s0.w>.33&&lo<.5&&mat<3) { float z=(s0.w-.33)*(.5-lo); c+=qrot(q,vec3((h3.x-.5)*.05,-.02*h3.y,.07*h3.z))*z*2.; q=normalize(qmul(q,qax(vec3(0.,0.,1.),(h3.y-.5)*.16*z))); } }
+  } else { vec4 s5=ps(id,5); float t=uTime-s5.x; if(t<.35&&s5.y>0.){ c+=(h3-.5)*.05*s5.y*exp(-t*9.)*sin(t*70.+h3.x*9.); } if(s0.w>.33&&lo<.5&&(mat<3||mat>21)) { float z=(s0.w-.33)*(.5-lo); c+=qrot(q,vec3((h3.x-.5)*.05,-.02*h3.y,.07*h3.z))*z*2.; q=normalize(qmul(q,qax(vec3(0.,0.,1.),(h3.y-.5)*.16*z))); } }
   if(gone<.5){ gl_Position=vec4(0.,0.,2.,1.); return; }
   vec3 w=c+qrot(q,p), wn=qrot(q,n); vec4 qq=q; if(mv>0&&!loose) mover(mv,w,wn,qq);
   int fi=face.x>.5?0:face.x<-.5?1:face.y>.5?2:face.y<-.5?3:face.z>.5?4:5; float ao=fi<4?iA[fi]:fi==4?iB.x:iB.y; ao=mix(ao,.75,air);
@@ -114,10 +117,11 @@ vec3 qrot(vec4 q,vec3 v){ vec3 t=2.*cross(q.xyz,v); return v+q.w*t+cross(q.xyz,t
 ${WEAR.replace('WLV', WL.toFixed(2))}
 void main(){ int mat=int(vM.x+.5), fb=int(vM.w+.5); float hurt=float(fb>>6)/63.; vec4 S=MS[mat]; vec3 Nl=normalize(vN+vec3(0.,0.,1e-5)), V=vP-uCam; float d=length(V); V/=max(d,1e-4); vec4 tx; vec3 Nt=tangentTex(int(S.x+.5),S.y,vL,Nl,vM.z,tx); vec3 N=normalize(qrot(vQ,Nt)), Ng=normalize(qrot(vQ,Nl)); float sh=tx.b*2.;
   vec3 a=abs(Nl); float edge=smoothstep(.02,.20,1.-max(a.x,max(a.y,a.z))), end=step(a.y,a.x)*step(a.z,a.x);
-  float tn=clamp(vM.y,0.,1.); vec3 alb=mix(MA[mat],MB[mat],mat==17||mat==12||mat==14?0.:tn), glow=vec3(0.); float rough=S.z, metal=mat==10||mat==11?1.:0., thin=0.;
+  float tn=clamp(vM.y,0.,1.); vec3 alb=mix(MA[mat],MB[mat],mat==17||mat==12||mat==14?0.:tn), glow=vec3(0.); bool tile=mat==23; mat=mat==22?0:mat==23?1:mat==24?15:mat; // the second castle's stuff behaves like the first one's
+  float rough=S.z, metal=mat==10||mat==11?1.:0., thin=0.;
   if(mat==17){ alb=PAINT[int(vM.y*15.99)]; alb=mix(vec3(dot(alb,vec3(.3,.55,.15))),alb,.86)*.92; } else if(mat==14) alb=tn<.15?vec3(.34,.045,.04):tn<.4?vec3(.085,.11,.26):tn<.7?vec3(.20,.24,.11):vec3(.58,.50,.38);
   else if(mat==0){ float w=texture(uNoise,vW.xz/23.+vW.y/31.).r; alb=mix(alb,alb*vec3(1.16,1.0,.76),smoothstep(.45,.7,w)); alb=mix(alb,alb*vec3(.84,.93,1.10),smoothstep(.50,.28,w)*.8); alb*=mix(1.,fract(vM.z*17.3)>.9?.66:1.,.8); }
-  else if(mat==1) alb=mix(alb,alb*(fract(vM.z*17.3)>.72?vec3(1.16,.96,1.22):vec3(.94,1.02,1.03)),.9);
+  else if(mat==1) alb=mix(alb,alb*(fract(vM.z*17.3)>.72?(tile?vec3(.70,.74,.90):vec3(1.16,.96,1.22)):tile?vec3(1.04,1.,.96):vec3(.94,1.02,1.03)),.9);
   else if(mat==3||mat==5||mat==4){ if(end>.5&&vA.y>.5) alb*=.72+.35*sin(length(vL.yz)*190.); }
   else if(mat==6||mat==7){ alb=mix(alb,alb*vec3(.60,.62,.72),smoothstep(.50,.72,texture(uNoise,vW.xz/5.+vW.y/7.).g)*.65); }
   alb*=mat==6||mat==7?mix(.34,1.62,clamp(tx.b,0.,1.)):mat==3||mat==5?mix(.72,1.26,clamp(tx.b,0.,1.)):mix(.60,1.42,clamp(tx.b,0.,1.)); alb*=1.+edge*(mat<4||mat==5||mat==15?.34:.12);
@@ -151,8 +155,11 @@ in vec3 vP,vW,vN; in vec3 vA; flat in vec4 vM,vF1,vF2,vF3; layout(location=0) ou
 ${WEAR.replace('WLV', WL.toFixed(2))}
 void main(){ int mat=int(vM.x+.5); vec4 S=MS[mat]; vec3 Nl=normalize(vN+vec3(0.,0.,1e-5)), V=vP-uCam; float d=length(V); V/=max(d,1e-4); if(mat==15&&dot(Nl,V)>0.) Nl=-Nl; vec4 tx; bool cloth=mat==15&&vA.y+vA.z>0.; if(cloth) S=vec4(6.,2.,.95,1.); vec3 N=tangentTex(int(S.x+.5),S.y,vW,Nl,.37,tx); float tn=clamp(vM.y,0.,1.); vec3 alb=mix(MA[mat],MB[mat],tn),glow=vec3(0.); float rough=S.z, metal=mat==10||mat==11?1.:0., thin=0.;
   if(mat==13){ float u=vM.y; float q=texture(uNoise,vW.xz/1.1+vW.y/1.7).a; alb=mix(vec3(.020,.045,.010),vec3(.050,.080,.016),q); if(vF1.w>0.&&uTime-vF2.x>4.) discard; alb=mix(alb,vec3(.15,.050,.010)*(.5+q),smoothstep(.55,.70,u)); rough=1.; thin=.25; } else if(mat==18){ alb*=vec3(.86,.78,.68); } else if(mat==17){ alb=PAINT[int(vM.y*15.99)]; alb=mix(vec3(dot(alb,vec3(.3,.55,.15))),alb,.86); } else if(mat==0) alb*=mix(vec3(1.),vec3(.86,.92,1.02),smoothstep(.4,.7,texture(uNoise,vW.xz/7.+vW.y/9.).r));
-  if(cloth){ vec2 u=vA.yz; int k=int(tn*4.+.5); alb=k==0?vec3(.050,.065,.21):k==1?vec3(.30,.035,.035):k==2?vec3(.045,.16,.075):vec3(.50,.42,.30); float b=min(min(u.x,1.-u.x),1.); float gold=smoothstep(.055,.070,b)*smoothstep(.125,.110,b); // the gold band and a star, like the hems of the wizards' robes
-    vec2 q=(u-vec2(.5,.40))*vec2(1.,1.9); gold=max(gold,smoothstep(.010,-.006,spark(q,.40))); gold=max(gold,smoothstep(.010,-.006,spark(q*mat2(.7071,.7071,-.7071,.7071),.20))); gold=max(gold,smoothstep(.018,.010,abs(length(q)-.36))); gold=max(gold,smoothstep(.012,.006,abs(u.y-.80))*smoothstep(.10,.12,b)); alb=mix(alb,vec3(.62,.36,.075),gold*.9); alb*=mix(1.,.62,smoothstep(.55,.72,texture(uNoise,u*.7+tn).r)); thin=.55*(1.-gold); }
+  if(cloth){ vec2 u=vA.yz; int k=int(tn*8.+.5); alb=k==0?vec3(.050,.065,.21):k==1?vec3(.30,.035,.035):k==2?vec3(.045,.16,.075):k==4?vec3(.50,.110,.014):k==5?vec3(.022,.115,.36):vec3(.50,.42,.30); float b=min(u.x,1.-u.x); float gold=smoothstep(.055,.070,b)*smoothstep(.125,.110,b); // the gold band and a star, like the hems of the wizards' robes
+    vec2 q=(u-vec2(.5,.40))*vec2(1.,1.9); vec3 thread=vec3(.62,.36,.075); if(k<4){ gold=max(gold,smoothstep(.010,-.006,spark(q,.40))); gold=max(gold,smoothstep(.010,-.006,spark(q*mat2(.7071,.7071,-.7071,.7071),.20))); gold=max(gold,smoothstep(.018,.010,abs(length(q)-.36))); }
+    else if(k==4){ thread=vec3(.86,.60,.20); float v=(.38-q.y)/.80, k1=clamp(v,0.,1.), x=q.x-.06*sin(k1*6.5+.4)*k1; float w=mix(.29*sqrt(clamp(k1*2.8,0.,1.)),.004,smoothstep(.30,1.,k1)); float f=smoothstep(.014,-.008,abs(x)-w)*step(0.,v)*step(v,1.); float v2=(.30-q.y)/.34, k2=clamp(v2,0.,1.); w=mix(.15*sqrt(clamp(k2*2.8,0.,1.)),.004,smoothstep(.30,1.,k2)); f*=1.-smoothstep(.014,-.008,abs(q.x-.03*sin(k2*6.))-w)*step(0.,v2)*step(v2,1.)*.92; gold=max(gold,f); }   // a flame
+    else { thread=vec3(.60,.66,.72); float r=length(q); float wv=.045*sin(q.x*17.); float m=smoothstep(.014,.004,abs(q.y-wv-.02)-.022); m=max(m,smoothstep(.014,.004,abs(q.y-wv-.13)-.022)); m=max(m,smoothstep(.014,.004,abs(q.y-wv-.24)-.022)); m*=smoothstep(.335,.325,r); float mo=smoothstep(.012,-.004,length(q-vec2(0.,-.15))-.115)*smoothstep(-.006,.010,length(q-vec2(.055,-.185))-.095); gold=max(gold,max(max(m,mo),smoothstep(.018,.010,abs(r-.37)))); }   // three waves under a young moon
+    gold=max(gold,smoothstep(.012,.006,abs(u.y-.80))*smoothstep(.10,.12,b)); alb=mix(alb,thread,gold*.9); alb*=mix(1.,.62,smoothstep(.55,.72,texture(uNoise,u*.7+tn).r)); thin=.55*(1.-gold); }
   alb*=mix(.60,1.42,clamp(tx.b,0.,1.)); float ao=clamp(vA.x,0.,1.)*(.86+.14*smoothstep(0.,.5,tx.a+.2)); wear(alb,glow,rough,metal,vP,Nl,S.w,cloth?14:mat,vF1,vF2,vF3,vM.z,tx.b,ao);
   float sun=cloudShade(vP.xz)*sunSoft(vP+Nl*.08); if(mat==20){ float f=clamp(1.+dot(V,N),0.,1.); glow+=mix(alb,vec3(.5,.9,1.),.3)*(.30+1.6*uSkyK.y)*(.25+f*f)*(.8+.2*sin(uTime*1.1+vW.y*2.)); } vec3 c=lit(alb,N,V,vP,ao,rough,metal,thin,sun)+glow; o=vec4(applyFog(max(c,vec3(0.)),vP),1.); }`;
 // leaf cards: ivy, tufts, flowers, straw, reeds
