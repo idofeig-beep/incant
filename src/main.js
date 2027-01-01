@@ -24,16 +24,12 @@ const gl = renderer.getContext();
 const camera = new THREE.PerspectiveCamera(58, 1, .08, 9500);
 const perf = createPerf(gl, { choice: TEST ? Q.get('q') || '2' : store.get('gfx', 'auto') });
 
-let parts = { world: 0, view: 0, sound: 0, voice: 0 };
-const showLoad = () => { const v = (parts.world * 2 + parts.view * 2 + parts.sound) / 5; if (v < 1) go.textContent = `Loading ${Math.round(v * 100)}%`; };
-const audio = createAudio();
-const voice = createVoice({ spells: SPELLS, onSpell: heard, onProgress: v => { parts.voice = v; } });
-audio.load(v => { parts.sound = v; showLoad(); }).catch(e => console.warn('sound', e));
-
-await perf.measureRefresh();
-const world = await createWorld({ renderer, camera, quality: perf.quality }); parts.world = 1; showLoad();
-const view = await createView({ renderer, envMap: world.envMap, sunDir: world.sunDir, sunColor: world.sunColor }); parts.view = 1; showLoad();
-const avatars = await createAvatars({ renderer, envMap: world.envMap, sunDir: world.sunDir, sunColor: world.sunColor }); avatars.lights = world.lights;
+// Start-up order: the field and your wizard first, then the menu. Hands, spells, sounds and the spell listener follow behind it.
+const mark = (n => (window.__load = {}, k => { window.__load[k] = Math.round(performance.now()); }))(), refresh = perf.measureRefresh();
+const audio = createAudio(), voice = createVoice({ spells: SPELLS, onSpell: heard }); go.textContent = 'Loading'; mark('scripts');
+const world = await createWorld({ renderer, camera, quality: perf.quality }); mark('world'); go.textContent = 'Loading 60%';
+const avatars = await createAvatars({ renderer, envMap: world.envMap, sunDir: world.sunDir, sunColor: world.sunColor }); avatars.lights = world.lights; mark('wizard'); go.textContent = 'Loading 80%';
+const view = { ready: false, scene: new THREE.Scene(), fxScene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(50, 1, .01, 10), palm: new THREE.Object3D(), light: { pos: new THREE.Vector3(), color: new THREE.Color() }, bookGlow: { fire: 0, lightning: 0 }, update() { }, cast() { }, castPoint(c, o) { return o.set(.25, -.2, -.8).applyMatrix4(c.matrixWorld); } };   // stands in until the real hands arrive
 const post = createPost({ renderer, quality: perf.quality });
 const net = createNet({ local: Q.has('local') }), players = createPlayers({ world, avatars, audio, net, camera });
 let stepN = 0;
@@ -44,7 +40,7 @@ const spells = createSpells({ world, view, camera, audio, player, post });
 
 // ---- who you are
 let look; try { look = safeLook(JSON.parse(store.get('look', 'null')), avatars); } catch { look = avatars.defaultLook(net.me); } if (store.get('look', null) === null) look = safeLook(avatars.defaultLook(net.me), avatars);
-const self = avatars.make(look), selfSt = { speed: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, onGround: true, listening: 0, talk: 0 }; world.scene.add(self.group); view.setLook?.(look);
+const self = avatars.make(look), selfSt = { speed: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, onGround: true, listening: 0, talk: 0 }; world.scene.add(self.group); 
 net.profile = { name: clean(store.get('name', ''), 16), look }; spells.me = net.me;
 
 // ---- input: one button. Hold it, speak.
@@ -65,10 +61,11 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM') { micMuted = !micMuted; voice.setMuted?.(micMuted); $('mic').textContent = micMuted ? 'Mic muted' : ''; }
 });
 async function lock() { try { const r = canvas.requestPointerLock({ unadjustedMovement: true }); if (r?.catch) await r.catch(() => canvas.requestPointerLock()); } catch { } setTimeout(() => { if (!playing && entered && !menu.tab && menu.screen !== 'pause') { menu.screen = 'enter'; menu.show(false); message('Click to enter', 999); } }, 250); }
+const startLoops = () => { if (!loops) loops = { wind: audio.loop('wind', { gain: 0 }), rush: audio.loop('wind', { gain: 0, rate: 1.5 }), listen: audio.loop('listen', { gain: 0 }) }; };
 // stepping out of the menu into the field
 async function enter() {
-  entered = true; audio.ctx.resume(); if (!loops) loops = { wind: audio.loop('wind', { gain: 0 }), rush: audio.loop('wind', { gain: 0, rate: 1.5 }), listen: audio.loop('listen', { gain: 0 }) };
-  await mic(); if (!entered) return; menu.note(''); lock();
+  entered = true; audio.ctx.resume();
+  await mic(); if (!view.ready || !audio.ready) { menu.note('Opening your spellbook…'); await Promise.all([handsReady, soundReady]); } if (!entered) return; menu.note(''); startLoops(); lock();
 }
 const mic = async () => { if (voice.mic === 'off') { menu.note('Allow the microphone so the field can hear your spells.'); await Promise.race([voice.startMic(audio.ctx), new Promise(r => setTimeout(r, 20000))]); menu.note(''); } };
 voice.onTrack = t => net.setTrack(t);
@@ -133,10 +130,23 @@ function frame(now) {
   requestAnimationFrame(frame); const raw = (now - last) / 1000; last = now; const dt = Math.min(.05, Math.max(.0005, raw)); worst = Math.max(worst, raw); simulate(dt); draw(dt); perf.tick(raw);
   fpsN++; if (now - fpsT > 500) { if (sf.checked) $('fps').textContent = `${Math.round(fpsN * 1000 / (now - fpsT))} fps` + (perf.gpuMs ? `\nGPU ${perf.gpuMs.toFixed(1)} ms` : ''); fpsN = 0; fpsT = now; worst = 0; }
 }
-// compile everything and run each spell once out of sight, so the first real cast never stutters
-go.textContent = 'Preparing the field…';
-{ const hidden = [], scenes = [[view.scene, view.camera], [world.scene, camera], [view.fxScene, view.camera]]; for (const [sc] of scenes) sc.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
-  player.update(.001); renderer.setRenderTarget(post.target); await Promise.all(scenes.map(([sc, c]) => renderer.compileAsync(sc, c))); simulate(.004); for (const o of hidden) o.visible = true; draw(.004); for (const o of hidden) o.visible = false; }
+// ---- prepare graphics for the exact target they are drawn into, in parallel, with everything switched on once
+async function warm(pairs) {
+  const hidden = []; for (const [sc] of pairs) sc.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+  const old = renderer.getRenderTarget(); renderer.setRenderTarget(post.target); const jobs = pairs.map(([sc, c]) => renderer.compileAsync(sc, c)); for (const o of hidden) o.visible = false; renderer.setRenderTarget(old); await Promise.all(jobs); return hidden;
+}
+const touch = (pairs, hidden) => { for (const o of hidden) o.visible = true; const ac = renderer.autoClear; renderer.setRenderTarget(warmRT); for (const [sc, c] of pairs) renderer.render(sc, c); renderer.setRenderTarget(null); for (const o of hidden) o.visible = false; };   // a tiny off-screen draw, so the driver finishes its own work too
+const warmRT = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 4 });
 window.__game = { net, players, avatars, menu, self, look, enter, place, setPlaying, world, view, post, player, spells, audio, voice, camera, renderer, perf, simulate, draw, heard, hold(v) { playing = true; hold(v); playing = false; }, get time() { return time; } };
-if (TEST) { $('menu').style.display = Q.has('menu') ? '' : 'none'; entered = !Q.has('menu'); menu.screen = entered ? 'play' : 'home'; menu.ready(); window.__ready = true; }
-else { const wait = () => { if (!audio.ready) return setTimeout(wait, 100); menu.ready(); menu.note((net.profile.name ? '' : 'Open “Your wizard” to pick your name and robes. ') + 'Headphones work best. Lightning makes bright flashes.'); const j = Q.get('join'); if (j) { menu.go('find'); $('jcode').value = j.slice(0, 5); } }; wait(); requestAnimationFrame(t => { last = t; frame(t); }); }
+go.textContent = 'Loading 90%';
+{ const fx = [spells.particles.mesh, ...spells.meshes]; for (const m of fx) world.scene.remove(m); await warm([[world.scene, camera]]); for (const m of fx) world.scene.add(m); }
+await refresh; simulate(.004); draw(.004); mark('menu');
+const handsReady = (async () => {
+  const real = await createView({ renderer, envMap: world.envMap, sunDir: world.sunDir, sunColor: world.sunColor }); real.fxScene.add(...view.fxScene.children); const b = view.bookGlow; Object.assign(view, real); view.camera.aspect = innerWidth / innerHeight; view.camera.updateProjectionMatrix(); view.setLook?.(look); void b; mark('hands');
+  const pairs = [[view.scene, view.camera], [view.fxScene, view.camera], [world.scene, camera]]; const hidden = await warm(pairs); touch(pairs, hidden); view.ready = true; mark('spells');
+})(), soundReady = audio.load().catch(e => console.warn('sound', e)).then(() => mark('sound'));
+if (TEST) { await Promise.all([handsReady, soundReady]); voice.load(); $('menu').style.display = Q.has('menu') ? '' : 'none'; entered = !Q.has('menu'); menu.screen = entered ? 'play' : 'home'; menu.ready(); window.__ready = true; }
+else {
+  menu.ready(); menu.note((net.profile.name ? '' : 'Open “Your wizard” to pick your name and robes. ') + 'Headphones work best. Lightning makes bright flashes.'); const j = Q.get('join'); if (j) { menu.go('find'); $('jcode').value = j.slice(0, 5); }
+  requestAnimationFrame(t => { last = t; frame(t); }); Promise.all([handsReady, soundReady]).then(() => voice.load());
+}

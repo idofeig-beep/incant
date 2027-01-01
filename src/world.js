@@ -37,7 +37,7 @@ function makeHeights() {
 export async function createWorld({ renderer, camera, quality = 2 }) {
   renderer.extensions.get('OES_texture_float_linear'); renderer.extensions.get('EXT_color_buffer_float'); renderer.extensions.get('EXT_color_buffer_half_float');
   const scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = true;
-  const base = new URL('../assets/world/', import.meta.url).href, TL = new THREE.TextureLoader();
+  const base = new URL('../assets/world/', import.meta.url).href, TL = new THREE.TextureLoader(); const skyFile = TL.loadAsync(base + 'sky.jpg'), envFile = fetch(base + 'env.bin').then(r => r.arrayBuffer());
   const noise = makeNoise(renderer), H = makeHeights();
   const hd = new Float32Array(SIZE * SIZE * 4);
   for (let j = 0; j < SIZE; j++) for (let i = 0; i < SIZE; i++) { const k = j * SIZE + i, a = H[j * SIZE + Math.min(SIZE - 1, i + 1)], b = H[j * SIZE + Math.max(0, i - 1)], c = H[Math.min(SIZE - 1, j + 1) * SIZE + i], d = H[Math.max(0, j - 1) * SIZE + i]; hd[k * 4] = H[k]; hd[k * 4 + 1] = (a - b) / 2; hd[k * 4 + 2] = (c - d) / 2; hd[k * 4 + 3] = Math.max(-1, Math.min(1, (a + b + c + d - 4 * H[k]) * 8)); }
@@ -92,7 +92,7 @@ export async function createWorld({ renderer, camera, quality = 2 }) {
     m.renderOrder = 11; m.frustumCulled = false; m.matrixAutoUpdate = false; scene.add(m); }
 
   // ---- sky ---------------------------------------------------------------------
-  const skyTex = await TL.loadAsync(base + 'sky.jpg'); skyTex.colorSpace = THREE.NoColorSpace; skyTex.wrapS = THREE.RepeatWrapping; skyTex.minFilter = skyTex.magFilter = THREE.LinearFilter; skyTex.generateMipmaps = false;
+  const skyTex = await skyFile; skyTex.colorSpace = THREE.NoColorSpace; skyTex.wrapS = THREE.RepeatWrapping; skyTex.minFilter = skyTex.magFilter = THREE.LinearFilter; skyTex.generateMipmaps = false;
   const inv = new THREE.Matrix4();
   const sky = new THREE.Mesh(fs3, new THREE.RawShaderMaterial({ glslVersion: GLSL3, depthWrite: false, depthFunc: THREE.LessEqualDepth, uniforms: { ...shared, uSky: { value: skyTex }, uInv: { value: inv } },
     vertexShader: `precision highp float; in vec3 position; uniform mat4 uInv; uniform vec3 uCam; out vec3 vD; void main(){ gl_Position=vec4(position.xy,1.,1.); vec4 a=uInv*vec4(position.xy,1.,1.); vD=a.xyz/a.w-uCam; }`,
@@ -113,11 +113,8 @@ export async function createWorld({ renderer, camera, quality = 2 }) {
   sky.renderOrder = 20; sky.frustumCulled = false; sky.matrixAutoUpdate = false; scene.add(sky);
 
   // ---- environment for the viewmodel ---------------------------------------------
-  const envImg = await TL.loadAsync(base + 'env.png'); const cv = document.createElement('canvas'); cv.width = envImg.image.width; cv.height = envImg.image.height; const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(envImg.image, 0, 0); const px = cx.getImageData(0, 0, cv.width, cv.height).data, ew = cv.width, eh = cv.height, ed = new Float32Array(ew * eh * 4);
-  const off = ((SKY_SUN_U * 360 - SUN_AZ) / 360 - .25 + 1) % 1; // three's equirect: u=.25 looks down -Z... (atan(z,x)/2pi+.5)
-  for (let y = 0; y < eh; y++) for (let x = 0; x < ew; x++) { const s = (Math.round(x + off * ew) % ew), k = (y * ew + s) * 4, q = ((eh - 1 - y) * ew + x) * 4; for (let c = 0; c < 3; c++) { const v = Math.pow(px[k + c] / 255, 2.2); ed[q + c] = Math.min(SKY_K * v / (1.001 - v), 30); } ed[q + 3] = 1; }
-  const et = new THREE.DataTexture(ed, ew, eh, THREE.RGBAFormat, THREE.FloatType); et.mapping = THREE.EquirectangularReflectionMapping; et.minFilter = et.magFilter = THREE.LinearFilter; et.colorSpace = THREE.LinearSRGBColorSpace; et.needsUpdate = true;
-  const pm = new THREE.PMREMGenerator(renderer), envMap = pm.fromEquirectangular(et).texture; et.dispose(); envImg.dispose();
+  // filtered ahead of time (tools/env_bake.html), which saves half a second of start-up
+  const envMap = new THREE.DataTexture(new Uint16Array(await envFile), 336, 256, THREE.RGBAFormat, THREE.HalfFloatType, THREE.CubeUVReflectionMapping); envMap.minFilter = envMap.magFilter = THREE.LinearFilter; envMap.colorSpace = THREE.LinearSRGBColorSpace; envMap.needsUpdate = true;
 
   // ---- drifting seeds and dust ------------------------------------------------------
   const MN = 420, mp = new Float32Array(MN * 4); { const r = rng(4242); for (let i = 0; i < MN * 4; i++) mp[i] = r(); }

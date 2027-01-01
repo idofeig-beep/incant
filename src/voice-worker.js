@@ -8,8 +8,8 @@ const silence = new Float32Array(1920);
 self.onmessage = async ({ data: m }) => {
   try {
     if (m.type === 'init') {
-      const [gz, bin, meta] = await Promise.all([parts('../vendor/kws/wasm.gz.', 1), parts('../assets/voice/model.', 4), fetch(new URL('../assets/voice/model.json', import.meta.url)).then(r => r.json())]);
-      const wasm = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), mod = await initKWSModule(wasm);
+      const [wasm, bin] = await Promise.all([parts('../vendor/kws/engine.gz.', 1), parts('../assets/voice/listen.gz.', 2)]);
+      const mod = await initKWSModule(wasm), meta = {"files": [{"filename": "/encoder.onnx", "start": 0, "end": 4600657}, {"filename": "/decoder.onnx", "start": 4600657, "end": 5360486}, {"filename": "/joiner.onnx", "start": 5360486, "end": 5447115}, {"filename": "/tokens.txt", "start": 5447115, "end": 5449043}], "remote_package_size": 5449043};
       loadData({ module: mod, data: bin, metadata: meta });
       spotter = createKeywordSpotter(mod, {
         model: { encoder: 'encoder.onnx', decoder: 'decoder.onnx', joiner: 'joiner.onnx', tokens: 'tokens.txt' },
@@ -27,11 +27,13 @@ self.onmessage = async ({ data: m }) => {
     }
   } catch (e) { postMessage({ type: 'error', message: String(e && e.message || e) }); }
 };
-// the two big files ship in pieces; fetch them side by side and glue them back together
-let got = 0; const TOTAL = 16447159;
+// The engine and the model ship compressed, in pieces. The browser keeps them, so only the first visit downloads them.
+let got = 0; const TOTAL = 7527709, STORE = 'incant-voice-2';
+async function piece(url) {
+  let c = null; try { c = await caches.open(STORE); const h = await c.match(url); if (h) return h.arrayBuffer(); } catch { }
+  const r = await fetch(url); if (!r.ok) throw new Error('voice file ' + r.status); try { await c?.put(url, r.clone()); } catch { } return r.arrayBuffer();
+}
 async function parts(base, n) {
-  const all = await Promise.all(Array.from({ length: n }, async (_, i) => {
-    const r = await fetch(new URL(base + i, import.meta.url)); if (!r.ok) throw new Error('voice file ' + r.status);
-    const b = new Uint8Array(await r.arrayBuffer()); got += b.length; postMessage({ type: 'progress', v: got / TOTAL }); return b; }));
-  const out = new Uint8Array(all.reduce((s, b) => s + b.length, 0)); let o = 0; for (const b of all) { out.set(b, o); o += b.length; } return out;
+  const all = await Promise.all(Array.from({ length: n }, (_, i) => piece(new URL(base + i, import.meta.url).href).then(b => { got += b.byteLength; postMessage({ type: 'progress', v: got / TOTAL }); return b; })));
+  return new Response(new Blob(all).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }

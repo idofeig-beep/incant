@@ -12,7 +12,7 @@ export function createSpells({ world, view, camera, audio, player, post }) {
   px.mesh.renderOrder = 25; palmB.u.uC.value.setRGB(.5, .65, 1);
   let T = 0, palmFire = 0, palmVolt = 0, palmV = new THREE.Vector3(), aiming = new THREE.Vector3(), dir = new THREE.Vector3(), acc = 0, accH = 0, flickT = 0, shock = 0;
   let storm = 0, gloom = 0; const later = []; const after = (t, f) => later.push({ t: T + t, f });
-  const s = { shock: 0, cast, update, active: 0, onEvent: null, ball, strike, hit, remoteCast, particles: px };
+  const s = { shock: 0, cast, update, active: 0, onEvent: null, ball, strike, hit, remoteCast, particles: px, meshes: [] };
 
   // the field takes a few scorch marks per frame, so big scars are fed in over several frames
   const marks = []; const burn = (x, z, radius, amount = 1, heat = 1) => marks.push({ x, z, radius, amount, heat });
@@ -23,6 +23,7 @@ export function createSpells({ world, view, camera, audio, player, post }) {
     fragmentShader: `uniform sampler2D uN; uniform float uT,uA; varying vec2 q; varying float vK; ${FIRE_GLSL} void main(){ vec2 p=q; float back=max(-p.y,0.); p.x*=1.+back*.8; float r=length(p*vec2(1.,p.y<0.?.62+.2/(.3+vK):1.)); vec4 a=texture2D(uN,q*.22+vec2(uT*.13,uT*1.15)); vec4 b=texture2D(uN,q*.5+vec2(-uT*.21,uT*1.9)); float n=a.r*.65+b.g*.45; float d=.78-r*1.25+(n-.52)*(.55+back*1.3); float h=smoothstep(0.,.62,d); float al=smoothstep(0.,.12,d); vec3 c=fireCol(h*(.82+.3*b.b))*1.25*al; float halo=pow(max(0.,1.-length(q)),2.)*.55; gl_FragColor=vec4((c+vec3(1.9,.55,.1)*halo)*uA,al*.85*uA); }` })); m.frustumCulled = false; m.visible = false; m.renderOrder = 27; return m; };
   const balls = Array.from({ length: 10 }, () => { const o = { mesh: mkBall(), id: '', mine: false, trail: 0, prev: new THREE.Vector3(), on: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), t: 0, snd: null, acc: 0 }; world.scene.add(o.mesh); return o; });
   const palmBall = mkBall(); view.fxScene.add(palmBall);
+  s.meshes.push(...strikes.flatMap(k => [k.sky.mesh, k.ground.mesh]), ...balls.map(b => b.mesh));
   const fires = [], lights = world.lights; // lights 0,1 fireballs; 2 explosion/fire; 3 lightning
   for (const l of lights) l.color.setRGB(0, 0, 0);
 
