@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Incant</title>
+<meta name="claude:search" content="Incant: a first-person wizard playtest in a windy golden-hour grassland. Hold left click and say a spell out loud, Fireball or Lightning, and the game hears it and casts it. Voice-controlled magic game with reactive grass.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+<style>
+@font-face{font-family:Fell;src:url(assets/ui/fell.woff2);font-display:block}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#1a1410;overflow:hidden;color:#f6ead2;font:19px/1.45 Fell,Georgia,serif;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;outline:0}
+#menu{position:fixed;inset:0;display:flex;align-items:flex-end;padding:0 0 7vh 6vw;background:linear-gradient(80deg,#130c07e6 0,#130c07a8 27%,#130c0700 55%);transition:opacity .4s}
+#menu.off{opacity:0;pointer-events:none}#menu>section{display:none;width:min(430px,88vw);max-height:88vh;overflow:auto;scrollbar-width:thin;scrollbar-color:#f6ead255 transparent;padding:4px 6px 4px 4px}#menu[data-s=home]>#home,#menu[data-s=find]>#find,#menu[data-s=look]>#look,#menu[data-s=opts]>#opts,#menu[data-s=pause]>#pause{display:block}
+h1{font-size:clamp(64px,8.6vw,128px);font-weight:400;line-height:.86;margin:0 0 26px -.04em;letter-spacing:-.015em;text-shadow:0 2px 40px #0006}h2{font-size:44px;font-weight:400;line-height:1;margin:0 0 18px;text-shadow:0 2px 24px #0008}
+p{margin:0 0 10px;text-shadow:0 1px 10px #000a}.soft{opacity:.78;font-size:17px}
+button,input,select{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer;text-align:left}button:disabled{opacity:.45;cursor:default}
+.big{display:block;font-size:29px;line-height:1.5;text-shadow:0 1px 14px #000a;transition:transform .15s,color .15s}.big:hover:not(:disabled),.big:focus-visible{color:#ffd694;transform:translateX(7px)}
+.sm{border-bottom:1px solid #f6ead266;line-height:1.35}.sm:hover:not(:disabled){color:#ffd694;border-color:#ffd694}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #ffd694;outline-offset:3px}
+input[type=text]{background:#0d080580;border:0;border-bottom:1px solid #f6ead288;padding:5px 8px;height:38px;width:100%;border-radius:0;user-select:text;-webkit-user-select:text}input::placeholder{color:#f6ead288}
+.row{display:flex;gap:16px;align-items:center;margin:12px 0}.row>label{flex:none}
+#list{margin:0 0 20px;min-height:132px}.lob{display:grid;grid-template-columns:1fr auto auto;gap:18px;align-items:center;padding:8px 2px;border-bottom:1px solid #f6ead22e;width:100%}.lob:hover:not(:disabled){color:#ffd694}.lob span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grid{display:grid;grid-template-columns:auto 1fr;gap:11px 22px;align-items:center;margin-bottom:22px}.grid select{background:#130c07c0;border:0;border-bottom:1px solid #f6ead266;padding:3px 6px;height:34px}
+.pick{display:flex;align-items:center;gap:8px}.pick b{font-weight:400;min-width:132px;text-align:center}.pick button{width:30px;height:30px;text-align:center;font-size:24px;line-height:26px}.pick button:hover{color:#ffd694}
+.sw{display:flex;flex-wrap:wrap;gap:8px}.sw button{width:26px;height:26px;border-radius:50%;box-shadow:inset 0 0 0 1px #fff3,0 1px 5px #0007}.sw button[aria-pressed=true]{outline:2px solid #f6ead2;outline-offset:2px}
+input[type=range]{appearance:none;height:24px;background:none;margin:0;width:100%}input[type=range]::-webkit-slider-runnable-track{height:1px;background:#f6ead2aa}input[type=range]::-webkit-slider-thumb{appearance:none;width:13px;height:13px;border-radius:50%;background:#f6ead2;margin-top:-6px}input[type=range]::-moz-range-track{height:1px;background:#f6ead2aa}input[type=range]::-moz-range-thumb{width:13px;height:13px;border:0;border-radius:50%;background:#f6ead2}
+input[type=checkbox]{width:18px;height:18px;accent-color:#d9a24a;margin:0}
+#tab{position:fixed;inset:0;display:none;place-items:center;background:#0d0805a8;backdrop-filter:blur(5px)}#tab.on{display:grid}#tab>div{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:64px;width:min(980px,90vw)}
+.spell{padding:14px 0;border-bottom:1px solid #f6ead22e}.spell h3{font-size:31px;font-weight:400;margin:0;line-height:1.15}.spell p{margin:4px 0 0}.who{display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-bottom:1px solid #f6ead22e}
+#mic{position:fixed;left:20px;bottom:16px;font-size:16px;opacity:.85;text-shadow:0 1px 4px #000;pointer-events:none}
+#dot{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:#fff;opacity:0;box-shadow:0 0 4px #0008;transition:opacity .3s,transform .18s}#dot.on{opacity:.7}#dot.hear{transform:scale(2.1);background:#ffe3a8}
+#say{position:fixed;left:0;right:0;bottom:7vh;text-align:center;font-size:23px;text-shadow:0 1px 3px #000c,0 0 22px #000a;opacity:0;transition:opacity .45s;pointer-events:none}#say.on{opacity:1}
+#fps{position:fixed;right:16px;top:11px;font:14px/1.3 ui-monospace,Consolas,monospace;text-align:right;text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre}
+</style></head><body>
+<canvas id="c" tabindex="0"></canvas>
+<div id="dot"></div><div id="say"></div><div id="fps"></div>
+<div id="mic"></div>
+<div id="tab"><div><section><h2>Your spells</h2><div id="spells"></div><p class="soft" style="margin-top:16px">Hold left click and say the name out loud. Number keys work too.</p></section><section><h2>Wizards here</h2><div id="who"></div><p class="soft" style="margin-top:16px" id="code2"></p></section></div></div>
+<div id="menu" data-s="home">
+<section id="home"><h1>Incant</h1>
+<p id="go">Loading</p><div id="homeb" hidden>
+<button class="big" id="bQuick">Quick join</button><button class="big" id="bFind">Lobbies</button><button class="big" id="bSolo">Play alone</button><button class="big" id="bLook">Your wizard</button><button class="big" id="bOpts">Settings</button></div>
+<p class="soft" id="note" style="margin-top:18px;min-height:3em"></p></section>
+<section id="find"><h2>Lobbies</h2><div id="list"></div>
+<div class="row"><input type="text" id="lname" maxlength="24" placeholder="Name your lobby"><button class="sm" id="bCreate" style="white-space:nowrap">Create lobby</button></div>
+<div class="row"><input type="checkbox" id="lpriv"><label for="lpriv">Private, friends join with a code</label></div>
+<div class="row"><input type="text" id="jcode" maxlength="5" placeholder="Code" style="text-transform:uppercase;width:110px"><button class="sm" id="bCode">Join with code</button></div>
+<p class="soft" id="fnote" style="min-height:1.5em"></p><button class="big" data-back>Back</button></section>
+<section id="look"><h2>Your wizard</h2><div class="row"><label for="pname">Name</label><input type="text" id="pname" maxlength="16" placeholder="Wizard"></div><div class="grid" id="lookg"></div><p class="soft">Drag to turn.</p><button class="big" data-back>Done</button></section>
+<section id="opts"><h2>Settings</h2><div class="grid"><label for="vol">Sound</label><input id="vol" type="range" min="0" max="1" step=".01"><label for="vvol">Other players’ voices</label><input id="vvol" type="range" min="0" max="1" step=".01"><label for="sens">Mouse speed</label><input id="sens" type="range" min=".2" max="3" step=".05"><label for="gfx">Graphics</label><select id="gfx"><option value="auto">Automatic</option><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Ultra</option></select><label for="showfps">Show frame rate</label><input id="showfps" type="checkbox"></div><p class="soft">WASD to walk, Shift to run, Space to jump, Tab for your spells, M to mute your mic.</p><button class="big" data-back>Back</button></section>
+<section id="pause"><h2 id="ptitle">Paused</h2><p class="soft" id="pcode"></p><button class="big" id="bResume">Back to the field</button><button class="big" id="bLook2">Your wizard</button><button class="big" id="bOpts2">Settings</button><button class="big" id="bLeave">Leave</button></section>
+</div>
+<script type="module" src="src/main.js"></script>
+</body></html>
