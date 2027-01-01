@@ -2,28 +2,33 @@ console.log = () => {};
 // Runs the spell listener off the main thread so it can never cost a frame.
 import { initKWSModule, createKeywordSpotter } from '../vendor/kws/kws.js';
 import { loadData } from '../vendor/kws/preloader.js';
-let spotter = null, rate = 48000, live = false;
+// Two listeners run side by side. `sure` takes the cleaned signal and only speaks up for a clear match: that casts at once.
+// `maybe` takes the raw signal and is generous: it is used when somebody held the button, said something short, and nothing clear was heard.
+let sure = null, maybe = null, rate = 48000, live = false, press = 0, guess = null, done = false, quiet = 0, spoke = 0, peakA = .02, peakB = .02;
 const silence = new Float32Array(1920);
-
+const level = (p, pk) => { let m = 0; for (let i = 0; i < p.length; i++) { const x = p[i]; if (x !== x) p[i] = 0; else if (x > m) m = x; else if (-x > m) m = -x; } pk = Math.max(m, pk * .985, .012); const g = Math.min(12, .5 / pk); for (let i = 0; i < p.length; i++) { const v = p[i] * g; p[i] = v > 1 ? 1 : v < -1 ? -1 : v; } return [pk, m]; };   // quiet talkers up, shouting down
+const flushGuess = () => { if (guess && !done && spoke < 2.6) { postMessage({ type: 'heard', label: guess, press }); done = true; } guess = null; };
 self.onmessage = async ({ data: m }) => {
   try {
     if (m.type === 'init') {
       const [wasm, bin] = await Promise.all([parts('../vendor/kws/engine.gz.', 1), parts('../assets/voice/listen.gz.', 2)]);
       const mod = await initKWSModule(wasm), meta = {"files": [{"filename": "/encoder.onnx", "start": 0, "end": 4600657}, {"filename": "/decoder.onnx", "start": 4600657, "end": 5360486}, {"filename": "/joiner.onnx", "start": 5360486, "end": 5447115}, {"filename": "/tokens.txt", "start": 5447115, "end": 5449043}], "remote_package_size": 5449043};
       loadData({ module: mod, data: bin, metadata: meta });
-      spotter = createKeywordSpotter(mod, {
-        model: { encoder: 'encoder.onnx', decoder: 'decoder.onnx', joiner: 'joiner.onnx', tokens: 'tokens.txt' },
-        keywords: m.spells, maxActivePaths: 6 });
-      // warm up, so the first real word is not slow
-      for (let i = 0; i < 20; i++) spotter.processAudio(silence, 48000);
-      spotter.reset();
-      postMessage({ type: 'ready' });
+      const model = { encoder: 'encoder.onnx', decoder: 'decoder.onnx', joiner: 'joiner.onnx', tokens: 'tokens.txt' };
+      sure = createKeywordSpotter(mod, { model, keywords: m.spells, maxActivePaths: 8 });
+      maybe = createKeywordSpotter(mod, { model, keywords: m.spells.map(s => ({ ...s, matches: s.matches.map(k => ({ tokens: k.tokens, score: k.score + .7, threshold: k.threshold * .5 })) })), maxActivePaths: 12 });
+      for (let i = 0; i < 16; i++) { sure.processAudio(silence, 48000); maybe.processAudio(silence, 48000); }   // warm up
+      sure.reset(); maybe.reset(); postMessage({ type: 'ready' });
     } else if (m.type === 'rate') rate = m.rate;
-    else if (m.type === 'start') { spotter?.reset(); live = true; }
-    else if (m.type === 'stop') { live = false; }
-    else if (m.type === 'audio' && spotter && live) {
-      const p = m.pcm; for (let i = 0; i < p.length; i++) { const x = p[i]; p[i] = x > 1 ? 1 : x < -1 ? -1 : x || 0; }   // shouting clips the mic
-      for (const h of spotter.processAudio(m.pcm, rate)) postMessage({ type: 'heard', label: h.label, press: m.press });
+    else if (m.type === 'start') { sure?.reset(); maybe?.reset(); live = true; press = m.press; guess = null; done = false; quiet = spoke = 0; }
+    else if (m.type === 'stop') { flushGuess(); live = false; }
+    else if (m.type === 'audio' && sure && live) {
+      const n = m.pcm.length / 2, a = m.pcm.subarray(0, n), b = m.pcm.subarray(n), dt = n / rate; let lv; [peakA] = level(a, peakA); [peakB, lv] = level(b, peakB);
+      if (lv > peakB * .25 && lv > .006) { spoke += dt; quiet = 0; } else quiet += dt;
+      let hit = null; for (const h of sure.processAudio(a, rate)) hit = h.label; for (const h of maybe.processAudio(b, rate)) guess = h.label;
+      if (hit) { postMessage({ type: 'heard', label: hit, press }); sure.reset(); maybe.reset(); guess = null; spoke = 0; done = false; }
+      else if (guess && quiet > .28) { flushGuess(); done = false; spoke = 0; sure.reset(); maybe.reset(); }
+      else if (quiet > 1.2) spoke = 0;
     }
   } catch (e) { postMessage({ type: 'error', message: String(e && e.message || e) }); }
 };

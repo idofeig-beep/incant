@@ -14,11 +14,11 @@ export function createPlayer({ camera, height, onStep }) {
   const E = new THREE.Euler(0, 0, 0, 'YXZ');
   const n1 = x => Math.sin(x) * .6 + Math.sin(x * 2.13 + 1.3) * .3 + Math.sin(x * 4.7 + 4.1) * .1;
   p.update = dt => {
-    t += dt; const on = p.enabled, r = on ? (keys.KeyD | 0 || keys.ArrowRight | 0) - (keys.KeyA | 0 || keys.ArrowLeft | 0) : 0, f = on ? (keys.KeyW | 0 || keys.ArrowUp | 0) - (keys.KeyS | 0 || keys.ArrowDown | 0) : 0;
-    const run = (keys.ShiftLeft || keys.ShiftRight) && f > 0, max = run ? 7.4 : 4.1, l = Math.hypot(r, f) || 1, s = Math.sin(p.yaw), c = Math.cos(p.yaw);
+    t += dt; const on = p.enabled, st0 = p.stick, r = st0?.x ? st0.x : on ? (keys.KeyD | 0 || keys.ArrowRight | 0) - (keys.KeyA | 0 || keys.ArrowLeft | 0) : 0, f = st0?.y ? st0.y : on ? (keys.KeyW | 0 || keys.ArrowUp | 0) - (keys.KeyS | 0 || keys.ArrowDown | 0) : 0;
+    const run = ((keys.ShiftLeft || keys.ShiftRight) && f > 0) || (st0?.on && f > .93), push = st0?.on ? Math.min(1, Math.hypot(r, f)) : 1, max = (run ? 7.4 : 4.1) * push * (p.slow ? .45 : 1), l = Math.hypot(r, f) || 1, s = Math.sin(p.yaw), c = Math.cos(p.yaw);
     let wx = (r * c - f * s) / l * max, wz = (-r * s - f * c) / l * max; if (!r && !f) wx = wz = 0;
     const d = Math.hypot(p.pos.x, p.pos.z); if (d > 330) { const k = (d - 330) * .25; wx -= p.pos.x / d * k; wz -= p.pos.z / d * k; }   // the field gently turns you back
-    const k = p.onGround ? (r || f ? 9 : 11) : 2; p.vel.x = damp(p.vel.x, wx, k, dt); p.vel.z = damp(p.vel.z, wz, k, dt);
+    const k = p.onGround ? (r || f ? 9 : 11) : .9; p.vel.x = damp(p.vel.x, wx, k, dt); p.vel.z = damp(p.vel.z, wz, k, dt);
     if (p.onGround && on && keys.Space) { p.vel.y = 5; p.onGround = false; dipV -= .6; }
     p.vel.y -= 14.5 * dt; p.pos.addScaledVector(p.vel, dt);
     const g = height(p.pos.x, p.pos.z); p.landing = damp(p.landing, 0, 6, dt);

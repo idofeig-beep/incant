@@ -25,10 +25,10 @@ const POSES_R = {
   strike: { p: [.112, -.150, -.530], f: [-.20, .10, -.97], u: [.26, .95, .10], e: [.33, -.36, -.17],
             g: [[2, 10, 26, 24], [3, -6, 5, 3], [0, 38, 62, 34], [-2, 48, 68, 38], [-4, 52, 66, 38]] },
 };
-const RN = Object.keys(POSES_R);
+const RN = Object.keys(POSES_R), THUMB_UP = [30, -26, 6, 4];
 // Left hand, in the book's own space (x right, y up the page, z out of the page).
-const HOLD_L = { p: [.046, -.193, -.0535], f: [-.04, 1, .02], u: [.06, .02, -1], e: [-.16, -.52, -.16],
-  g: [[8, -10, 4, 4], [6, -15, -12, -4], [1, -15, -12, -4], [-5, -15, -12, -4], [-12, -11, -12, -4]] }; // flat against the back of the cover, thumb under its lower edge
+const HOLD_L = { p: [.037, -.1672, -.0388], f: [-.1179, 1, -.1037], u: [.0128, .02, -1], e: [-.16, -.52, -.16],
+  g: [[24.5, 14.5, 28.7, 20.7], [22.3, -11, 2, 7], [6.2, -11, 2, 7], [-9.9, -11, 2, 7], [-27.3, -11, 2, 7]] }; // fingers spread under the covers, thumb holding the book open in the gutter
 
 // ---------------------------------------------------------------- small maths, no allocation
 const _x = new V3(), _y = new V3(), _z = new V3(), _m = new M4(), _q = new Q4(), _q2 = new Q4(), _q3 = new Q4(), _v = new V3(), _v2 = new V3(), _v3 = new V3(), _v4 = new V3();
@@ -113,8 +113,11 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
   const brass = new THREE.MeshStandardMaterial({ name: 'vmBrass', color: new THREE.Color(.78, .50, .20), metalness: 1, roughness: .34, roughnessMap: leR });
   const edgeM = new THREE.MeshStandardMaterial({ name: 'vmEdge', map: edgeT, roughness: .95, vertexColors: true, side: THREE.DoubleSide });
   const ribbonM = new THREE.MeshStandardMaterial({ name: 'vmRibbon', color: new THREE.Color(.16, .008, .012), roughness: .5, side: THREE.DoubleSide });
-  const glowU = { uGlow: { value: pageG }, uFire: { value: 0 }, uBolt: { value: 0 }, uThA: { value: new V3() }, uThB: { value: new V3() }, uLift: { value: new THREE.Vector2() } };
+  const glowU = { uGlow: { value: pageG }, uFire: { value: 0 }, uBolt: { value: 0 }, uThA: { value: new V3() }, uThB: { value: new V3() }, uLift: { value: new THREE.Vector2() }, uText: { value: pageP }, uMid: { value: 0 } };
   const pageAO = `float capAO(vec3 p,vec3 a,vec3 b){vec3 ab=b-a;float h=clamp(dot(p-a,ab)/dot(ab,ab),0.,1.);return 1.-.62*(1.-smoothstep(.004,.030,length(p-a-ab*h)));}`;
+  const GLOW = uv => `{ float g=texture2D(uGlow,${uv}).r*(1.-isText); float l=step(${uv}.x,.5); float a=mix(uBolt,uFire,l);
+          float fl=.82+.18*sin(uT*mix(23.,7.,l)+${uv}.y*mix(60.,16.,l))*sin(uT*mix(41.,11.,l)-${uv}.x*22.);
+          vec3 gc=mix(vec3(.10,.34,2.9),vec3(3.2,.46,.02),l); float am=min(a*1.6,1.); totalEmissiveRadiance+=gc*(g*g*2.2+g*.35)*a*fl; diffuseColor.rgb*=(1.-.92*g*am)*(1.-.38*am); diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.72,.82,1.),vec3(1.,.80,.62),l),am); }`;
   const mkPage = (name, tex, glow) => patch(Object.assign(new THREE.MeshStandardMaterial({ name, map: tex, roughness: .86, side: THREE.DoubleSide, vertexColors: true }), { userData: { u: glowU } }),
     v => v.replace('#include <common>', `#include <common>
       uniform vec2 uLift; uniform float uT; varying vec3 vBk; ${PROF_GLSL}
@@ -123,12 +126,11 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
         return vec3(s*(q.x-l*l*3.2-l*.12),q.y,prof(q.x)+.0007+max(l,0.)); }`)
       .replace('#include <beginnormal_vertex>', `float sd=sign(uv.x-.5+1e-6*position.x); vec2 pq=vec2(abs(position.x),position.y); vec3 P0=sheet(pq,sd),Pa=sheet(pq+vec2(.002,0.),sd),Pb=sheet(pq+vec2(0.,.002),sd); vec3 objectNormal=normalize(cross(Pa-P0,Pb-P0))*sd; vBk=P0;`)
       .replace('#include <begin_vertex>', 'vec3 transformed=P0;'),
-    f => f.replace('#include <common>', `#include <common>\nuniform sampler2D uGlow; uniform float uFire,uBolt,uT; uniform vec3 uThA,uThB; varying vec3 vBk; ${pageAO}`)
+    f => f.replace('#include <common>', `#include <common>\nuniform sampler2D uGlow; uniform sampler2D uText; uniform float uMid,uFire,uBolt,uT; uniform vec3 uThA,uThB; varying vec3 vBk; ${pageAO}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\n float cao=capAO(vBk,uThA,uThB);')
+      .replace('#include <map_fragment>', glow ? 'float isText=uMid*step(.5,vMapUv.x); diffuseColor*=mix(texture2D(map,vMapUv),texture2D(uText,vMapUv),isText);' : '#include <map_fragment>')
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse*=cao; reflectedLight.directDiffuse*=mix(1.,cao,.45);')
-      .replace('#include <emissivemap_fragment>', glow ? `{ float g=texture2D(uGlow,vMapUv).r; float l=step(vMapUv.x,.5); float a=mix(uBolt,uFire,l);
-          float fl=.82+.18*sin(uT*mix(23.,7.,l)+vMapUv.y*mix(60.,16.,l))*sin(uT*mix(41.,11.,l)-vMapUv.x*22.);
-          vec3 gc=mix(vec3(.10,.34,2.9),vec3(3.2,.46,.02),l); float am=min(a*1.6,1.); totalEmissiveRadiance+=gc*(g*g*2.2+g*.35)*a*fl; diffuseColor.rgb*=(1.-.92*g*am)*(1.-.38*am); diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.72,.82,1.),vec3(1.,.80,.62),l),am); }` : ''));
+      .replace('#include <emissivemap_fragment>', glow ? GLOW('vMapUv') : ''));
   const pageTop = mkPage('vmPage', pageC, true), pagePlain = mkPage('vmPlain', pageP, false);
 
   // ---- book
@@ -162,15 +164,20 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
   patch(Object.assign(ribbonM, { userData: { u: rbU } }), v => v.replace('#include <common>', '#include <common>\nuniform vec2 uSw;').replace('#include <begin_vertex>', '#include <begin_vertex>\n float hg=max(0.,uv.y-.72)/.28; transformed.xz+=uSw*hg*hg;'), null);
   const rb = shadowed(new THREE.Mesh(grid(2, 30, (u, v, o) => { const y = PH + .004 - v * .285, t = smooth(-PH + .004, -PH - .012, y), x = .0075 + .0035 * Math.sin(v * 7) + .010 * t; o.p = [x + (u - .5) * .0042, y, prof(x) * (1 - t) + .0013 + t * (.016 - .02 * v)]; o.uv = [u, v]; }), ribbonM)); book.add(rb);
   // pages that riffle across on a cast
-  const NR = 7, rifU = { uA: { value: new Float32Array(NR).fill(-1) }, uB: { value: new Float32Array(NR) } };
-  const rg = new THREE.InstancedBufferGeometry(), pg = new THREE.PlaneGeometry(1, 1, 14, 4); rg.index = pg.index; rg.setAttribute('position', pg.attributes.position); rg.setAttribute('uv', pg.attributes.uv); rg.setAttribute('normal', pg.attributes.normal); rg.setAttribute('aI', new THREE.InstancedBufferAttribute(new Float32Array(NR).map((_, i) => i), 1)); rg.instanceCount = NR;
-  const rifM = new THREE.MeshStandardMaterial({ name: 'vmRiffle', map: pageP, roughness: .9, side: THREE.DoubleSide }); rifM.userData.u = rifU;
-  patch(rifM, v => v.replace('#include <common>', `#include <common>\nattribute float aI; uniform float uA[${NR}]; uniform float uB[${NR}];
+  const NR = 7, PAGES = 3, rifU = { uA: { value: new Float32Array(NR).fill(-1) }, uB: { value: new Float32Array(NR) } };
+  const rg = new THREE.InstancedBufferGeometry(), pg = new THREE.PlaneGeometry(1, 1, 30, 8); rg.index = pg.index; rg.setAttribute('position', pg.attributes.position); rg.setAttribute('uv', pg.attributes.uv); rg.setAttribute('normal', pg.attributes.normal); rg.setAttribute('aI', new THREE.InstancedBufferAttribute(new Float32Array(NR).map((_, i) => i), 1)); rg.instanceCount = PAGES;
+  const rifM = new THREE.MeshStandardMaterial({ name: 'vmRiffle', map: pageC, roughness: .86, side: THREE.DoubleSide }); rifM.userData.u = { ...glowU, ...rifU };
+  patch(rifM, v => v.replace('#include <common>', `#include <common>\nattribute float aI; varying float vI; varying vec3 vBk; uniform vec2 uLift; uniform float uT; uniform float uA[${NR}]; uniform float uB[${NR}];
       ${PROF_GLSL}
-      vec3 rif(float u,float y,float A,float B){ float b=abs(B)<.02?.02:B; vec3 r=vec3(${PW}/b*(sin(A)-sin(A-b*u)),y*(1.-.0*u),.0115+${PW}/b*(cos(A-b*u)-cos(A))); r.z=max(r.z,prof(abs(r.x))+.0016+.0004*aI); return r; }`)
-    .replace('#include <beginnormal_vertex>', `float A=uA[int(aI)],B=uB[int(aI)]+.25*position.y; vec2 rq=vec2(uv.x,(uv.y*2.-1.)*${PH}); vec3 r0=rif(rq.x,rq.y,A,B); vec3 dr=rif(rq.x+.01,rq.y,A,B)-r0; vec3 objectNormal=normalize(cross(dr,vec3(0.,1.,0.))); if(A<0.)r0=vec3(0.,0.,-.01);`)
-    .replace('#include <begin_vertex>', 'vec3 transformed=r0;').replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv.x=.5+.5*vMapUv.x;'), null);
-  const riffle = new THREE.Mesh(rg, rifM); riffle.frustumCulled = false; riffle.receiveShadow = true; riffle.visible = false; book.add(riffle); const rifT = new Float32Array(NR).fill(9);
+      vec3 rif(float u,float y,float A,float B){ float b=abs(B)<.02?.02:B; vec3 r=vec3(${PW}/b*(sin(A)-sin(A-b*u)),y*(1.-.0*u),.0115+${PW}/b*(cos(A-b*u)-cos(A))); float x=min(abs(r.x)/${PW},1.),n=sin(uT*9.1+y/${PH}*2.3+sign(r.x))*.35+sin(uT*14.7-y/${PH}*4.1+x*3.)*.22+sin(uT*3.3+sign(r.x)*2.)*.43; float l=(r.x>0.?uLift.y:uLift.x)*pow(x,2.4)*(.58-.42*y/${PH})*(.62+.38*n); r.z=max(r.z,prof(abs(r.x))+.0019+.0007*mix(aI,${(PAGES - 1).toFixed(1)}-aI,smoothstep(-.012,.012,r.x))+max(l,0.)*1.04); return r; }`)
+    .replace('#include <beginnormal_vertex>', `float A=uA[int(aI)],B=uB[int(aI)]+.25*position.y; vec2 rq=vec2(pow(uv.x,1.5),(uv.y*2.-1.)*${PH}); vec3 r0=rif(rq.x,rq.y,A,B); vec3 dr=rif(rq.x+.01,rq.y,A,B)-r0; vec3 objectNormal=normalize(cross(dr,vec3(0.,1.,0.))); if(A<0.)r0=vec3(0.,0.,-.01);`)
+    .replace('#include <begin_vertex>', 'vec3 transformed=r0; vBk=r0;').replace('#include <uv_vertex>', '#include <uv_vertex>\n vI=aI; vMapUv.x=pow(uv.x,1.5);'),
+    // a leaf carries the right-hand page away on its face and brings the left-hand page back on its last back, so nothing ever pops
+    f => f.replace('#include <common>', `#include <common>\nuniform sampler2D uGlow,uText; uniform float uFire,uBolt,uT; varying float vI; varying vec3 vBk;`)
+      .replace('#include <map_fragment>', `vec2 pv=vec2(gl_FrontFacing?.5+.5*vMapUv.x:.5-.5*vMapUv.x,vMapUv.y); float isText=(gl_FrontFacing?vI<.5:vI>${(PAGES - 1.5).toFixed(1)})?0.:1.;
+        diffuseColor*=mix(texture2D(map,pv),texture2D(uText,pv),isText); diffuseColor.rgb*=.42+.58*smoothstep(0.,.13,vMapUv.x);`)
+      .replace('#include <emissivemap_fragment>', GLOW('pv')));
+  const riffle = new THREE.Mesh(rg, rifM); riffle.frustumCulled = false; riffle.receiveShadow = true; riffle.visible = false; book.add(riffle);
 
   // ---- hands
   const hands = {};
@@ -240,6 +247,7 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
   function applyFingers(h, g) { for (let a = 0; a < 5; a++) for (let b = 0; b < 3; b++) { const j = h.F[a][b], fl = -g[a * 4 + 1 + b] * DEG, sp = b === 0 ? g[a * 4] * DEG * h.s : 0; _q.set(Math.sin(fl / 2), 0, 0, Math.cos(fl / 2)); if (b === 0) { _q2.set(0, 0, Math.sin(sp / 2), Math.cos(sp / 2)); _q.premultiply(_q2); } j.o.quaternion.copy(j.q).multiply(_q); } }
 
   const env = new THREE.Euler();
+  let thumbUp = 0, turning = false, turnT = 0, turnAgain = false;
   function update(dt, s) {
     dt = Math.min(dt, .1); const t = s.time, mc = s.mainCamera; tU.value = t;
     if (camera.aspect !== mc.aspect) { camera.aspect = mc.aspect; camera.updateProjectionMatrix(); }
@@ -279,14 +287,21 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
     rig.position.set(-.142 + bx * .9 - sx * .42 + br2 * .0016 + B[0], -.106 + by * .9 + sy * .40 + Math.sin(t * 1.45 - .5) * .0028 + drop * .9 + B[1], -.500 + Math.cos(b + .6) * .006 * wk + B[2]);
     env.set(-.74 + sy * .7 + br * .008 + Math.sin(b * 2 + .5) * .012 * wk + B[3], .17 - sx * .8 + Math.sin(t * .55) * .010 + B[4], .035 - sx * .7 + Math.sin(b) * .014 * wk + br2 * .006 + B[5]); rig.quaternion.setFromEuler(env);
     const G = hands.L; G.pos.copy(LP.p).multiplyScalar(1).applyQuaternion(rig.quaternion).add(rig.position); G.quat.copy(rig.quaternion).multiply(LP.q); G.elbow.copy(LP.e); G.elbow.x += bx * .4; applyHand(G, G.pos, G.quat, G.elbow, dt);
-    for (let i = 0; i < 20; i++) G.fing[i] = LP.g[i] + Math.sin(t * .8 + i) * .4 + cast * (i % 4 ? -1.5 : 0); applyFingers(G, G.fing);
+    for (let i = 0; i < 20; i++) G.fing[i] = LP.g[i] + Math.sin(t * .8 + i) * .4 + cast * (i % 4 ? -1.5 : 0); 
+    thumbUp += ((riffle.visible ? 1 : 0) - thumbUp) * (1 - Math.exp(-dt * (riffle.visible ? 11 : 4.5))); for (let i = 0; i < 4; i++) G.fing[i] += (THUMB_UP[i] - LP.g[i]) * thumbUp; // the thumb lets go while leaves pass under it, then settles again
+    applyFingers(G, G.fing);
     // thumb capsule for the soft contact shadow on the page
     const th = G.F[0]; th[1].o.updateWorldMatrix(true, false); th[2].o.updateWorldMatrix(false, false); book.updateWorldMatrix(true, false); _v.setFromMatrixPosition(th[1].o.matrixWorld); book.worldToLocal(_v); glowU.uThA.value.copy(_v); _v2.set(0, .026, 0).applyMatrix4(th[2].o.matrixWorld); book.worldToLocal(_v2); glowU.uThB.value.copy(_v2);
 
     // pages: gusts lift the corners, a cast riffles the book
-    const gust = smooth(.25, 1, .5 + .5 * Math.sin(t * .47) * Math.sin(t * .31 + 1.3)) * .020 + .0035; lift.t[0] = gust + cast * .030 + lk * .004; lift.t[1] = gust * .9 * (1 - cast) + .001 + lk * .004 + wk * .006; lift.step(dt); glowU.uLift.value.set(Math.max(0, lift.x[0]), Math.max(0, lift.x[1]));
+    const gust = smooth(.25, 1, .5 + .5 * Math.sin(t * .47) * Math.sin(t * .31 + 1.3)) * .020 + .0035; lift.t[0] = gust + cast * .012 + lk * .004; lift.t[1] = gust * .9 * (1 - cast) + .001 + lk * .004 + wk * .006; lift.step(dt); glowU.uLift.value.set(Math.max(0, lift.x[0]), Math.max(0, lift.x[1]));
     rbU.uSw.value.set(Math.sin(t * 1.7) * .006 - sx * .25 + bx * 1.5, Math.sin(t * 2.3 + 1) * .005 + gust * .3 + cast * .03);
-    let any = false; for (let i = 0; i < NR; i++) { rifT[i] += dt; const u = (rifT[i]) / .34; if (u > 0 && u < 1) { const e = u * u * (3 - 2 * u); rifU.uA.value[i] = .16 + e * (Math.PI - .32); rifU.uB.value[i] = Math.sin(u * Math.PI) * 1.15 * (u < .6 ? 1 : .6); any = true; } else { rifU.uA.value[i] = -1; if (u <= 0) any = true; } } riffle.visible = any;
+if (turning) { turnT += dt; const start = i => .14 + i * .38, D = 1.55, last = PAGES - 1; // a leaf is picked up gently, hangs for a moment near the top, floats down and stays until the last one covers it
+      for (let i = 0; i < PAGES; i++) { const u = clamp((turnT - start(i)) / D, 0, 1), q = u * u * u * (u * (6 * u - 15) + 10), e = clamp(q * .82 + u * .18 - .05 * Math.sin(u * 6.283), 0, 1), m = Math.sin(u * Math.PI);
+        rifU.uA.value[i] = turnT < start(i) ? -1 : e * Math.PI; rifU.uB.value[i] = (Math.sin(Math.min(1, u * 1.35) * Math.PI) * .95 - Math.sin(Math.max(0, u - .55) / .45 * Math.PI) * .55) + Math.sin(t * 5.1 + i * 2) * .07 * m; }
+      glowU.uMid.value = turnT >= start(0) && turnT < start(last) ? 1 : 0;
+      if (turnT >= start(last) + D) { turning = false; rifU.uA.value.fill(-1); if (turnAgain) { turnAgain = false; turning = true; turnT = 0; } } }
+    riffle.visible = turning;
 
     // ink glow: soft while listening, bright for the spell that was spoken
     const dec = Math.exp(-dt * 2.2); castGlow.fire *= dec; castGlow.lightning *= dec; const soft = lk * (.20 + mic * .35 + .05 * Math.sin(t * 3.1)); glowU.uFire.value = Math.max(soft, castGlow.fire, bookGlow.fire); glowU.uBolt.value = Math.max(soft, castGlow.lightning, bookGlow.lightning);
@@ -294,7 +309,7 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
     // palm centre, in front of the palm
     _v.set(-.004, -.045, -.085).applyQuaternion(H.quat).add(H.pos); palm.position.copy(_v); palm.quaternion.copy(H.quat); palm.updateMatrixWorld();
   }
-  function cast(kind) { act = kind === 'lightning' ? 'lightning' : 'fire'; actT = 0; castGlow[act] = 1.25; for (let i = 0; i < NR; i++) rifT[i] = -.10 - i * .045; }
+  function cast(kind) { act = kind === 'lightning' ? 'lightning' : 'fire'; actT = 0; castGlow[act] = 1.25; if (turning) turnAgain = turnT > 1; else { turning = true; turnT = 0; } }
   function castPoint(mc, out) { out.copy(palm.position).project(camera); const d = .8, h = Math.tan(mc.fov * DEG / 2) / (mc.zoom || 1); return out.set(out.x * h * mc.aspect * d, out.y * h * d, -d).applyMatrix4(mc.matrixWorld); }
   // look = {robe:'#hex', trim:'#hex', skin:'#hex'}; any may be missing
   const SKIN0 = new THREE.Color().setRGB(194 / 255, 140 / 255, 110 / 255, THREE.SRGBColorSpace), _c = new THREE.Color();

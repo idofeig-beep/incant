@@ -30,9 +30,9 @@ export function createSpells({ world, view, camera, audio, player, post }) {
   function aim(max, out) { camera.getWorldDirection(dir); const c = camera.position; let t = .5, st = .4; for (; t < max; t += st, st = Math.min(1.5, st * 1.06)) { const x = c.x + dir.x * t, y = c.y + dir.y * t, z = c.z + dir.z * t; if (y < H(x, z)) { let a = t - st, b = t; for (let i = 0; i < 8; i++) { const m = (a + b) / 2; c.y + dir.y * m < H(c.x + dir.x * m, c.z + dir.z * m) ? b = m : a = m; } t = b; break; } } out.set(c.x + dir.x * t, 0, c.z + dir.z * t); return t; }
 
   function cast(kind) {
-    view.cast(kind); audio.play('page', { gain: .5 }); s.onEvent?.({ k: 'cast', s: kind });
-    if (kind === 'fire') { palmFire = 1; audio.play('cast', { gain: .8, vary: .08, wet: .25 }); after(.2, launch); }
-    else { palmVolt = 1; audio.play('arc', { gain: .7, vary: .12 }); const at = new THREE.Vector3(); const d = aim(48, at); if (d < 5) { at.set(camera.position.x + dir.x * 5 / Math.max(.2, Math.hypot(dir.x, dir.z)), 0, camera.position.z + dir.z * 5 / Math.max(.2, Math.hypot(dir.x, dir.z))); } at.y = H(at.x, at.z); storm = 1; after(.14, () => { strike(at); s.onEvent?.({ k: 'bolt', x: +at.x.toFixed(2), z: +at.z.toFixed(2) }); }); }
+    view.cast(kind); audio.play('page', { gain: audio.MIX?.page ?? .3, when: .25 }); s.onEvent?.({ k: 'cast', s: kind });
+    if (kind === 'fire') { palmFire = 1; audio.play('cast', { gain: audio.MIX?.cast ?? .6, vary: .08, wet: .2 }); after(.2, launch); }
+    else { palmVolt = 1; audio.play('arc', { gain: audio.MIX?.arc ?? .6, vary: .12 }); const at = new THREE.Vector3(); const d = aim(48, at); if (d < 5) { at.set(camera.position.x + dir.x * 5 / Math.max(.2, Math.hypot(dir.x, dir.z)), 0, camera.position.z + dir.z * 5 / Math.max(.2, Math.hypot(dir.x, dir.z))); } at.y = H(at.x, at.z); storm = 1; after(.14, () => { strike(at); s.onEvent?.({ k: 'bolt', x: +at.x.toFixed(2), z: +at.z.toFixed(2) }); }); }
     s.active++;
   }
   let ballN = 0; const lp = new THREE.Vector3(), lv = new THREE.Vector3();
@@ -42,38 +42,41 @@ export function createSpells({ world, view, camera, audio, player, post }) {
     player.kick(.35, 3.2); player.shake(.22);
   }
   s.me = 'L';
-  function ball(pos, vel, id, mine = false) {
-    const b = balls.find(b => !b.on) || balls[0]; b.snd?.stop(.05); b.pos.copy(pos); b.prev.copy(pos); b.vel.copy(vel); b.id = id; b.mine = mine; b.on = true; b.t = 0; b.acc = 0; b.trail = 0; b.mesh.visible = true; b.snd = audio.loop('fly', { pos: b.pos, ref: 5, gain: .9, rate: 1.05 });
+  function ball(pos, vel, id, mine = false, by = null) {
+    const b = balls.find(b => !b.on) || balls[0]; b.snd?.stop(.05); b.pos.copy(pos); b.prev.copy(pos); b.vel.copy(vel); b.id = id; b.mine = mine; b.by = by; b.on = true; b.t = 0; b.acc = 0; b.trail = 0; b.mesh.visible = true; b.snd = audio.loop('fly', { pos: b.pos, ref: 5, gain: audio.MIX?.fly ?? .6, rate: 1.05 });
     for (let i = 0; i < 14; i++) px.add(P.EMBER, b.pos.x, b.pos.y, b.pos.z, b.vel.x * R(.1, .5) + R(-3, 3), b.vel.y * .3 + R(-1, 3), b.vel.z * R(.1, .5) + R(-3, 3), R(.3, .8), R(.006, .014), 2.5, 3, 9, 3.6, .7);
   }
-  function finish(b) { b.on = false; b.mesh.visible = false; b.snd.stop(.04); explode(b.pos); }
+  function finish(b) { b.on = false; b.mesh.visible = false; b.snd.stop(.04); explode(b.pos, b.by); }
   function hit(id, pos) { const b = balls.find(b => b.on && b.id === id); if (b) { if (pos) b.pos.copy(pos); finish(b); } }
   // another wizard is casting: show it at their hand
   const rp = new THREE.Vector3();
-  function remoteCast(av, kind) { av.cast(kind); av.palm(rp); audio.play(kind === 'fire' ? 'cast' : 'arc', { gain: 1, pos: rp, ref: 5 }); for (let i = 0; i < 12; i++) after(i * .016, () => { av.palm(rp); if (kind === 'fire') { px.add(P.FLAME, rp.x, rp.y, rp.z, R(-.3, .3), R(.1, .8), R(-.3, .3), R(.12, .3), R(.06, .14), 2, -2, .9, .8, .7); px.add(P.GLOW, rp.x, rp.y, rp.z, 0, 0, 0, .06, .5, 0, 0, 2.5, 1, .25); } else { px.add(P.SPARK, rp.x, rp.y, rp.z, R(-3, 3), R(-1, 4), R(-3, 3), R(.08, .25), .005, 2, 6, 7, 9, 15); px.add(P.GLOW, rp.x, rp.y, rp.z, 0, 0, 0, .05, R(.2, .6), 0, 0, 1.2, 1.7, 3.2); } }); }
+  function remoteCast(av, kind) { av.cast(kind); av.palm(rp); audio.play(kind === 'fire' ? 'cast' : 'arc', { gain: audio.MIX?.cast ?? .6, pos: rp, ref: 5 }); for (let i = 0; i < 12; i++) after(i * .016, () => { av.palm(rp); if (kind === 'fire') { px.add(P.FLAME, rp.x, rp.y, rp.z, R(-.3, .3), R(.1, .8), R(-.3, .3), R(.12, .3), R(.06, .14), 2, -2, .9, .8, .7); px.add(P.GLOW, rp.x, rp.y, rp.z, 0, 0, 0, .06, .5, 0, 0, 2.5, 1, .25); } else { px.add(P.SPARK, rp.x, rp.y, rp.z, R(-3, 3), R(-1, 4), R(-3, 3), R(.08, .25), .005, 2, 6, 7, 9, 15); px.add(P.GLOW, rp.x, rp.y, rp.z, 0, 0, 0, .05, R(.2, .6), 0, 0, 1.2, 1.7, 3.2); } }); }
   // torn grass: thrown out, then drifting down on the wind
   function leaves(x, y, z, n, out, up, sx = 0, sz = 0) { for (let i = 0; i < n; i++) { const a = R(0, 6.283), v = out * R(.3, 1), g = R(.55, 1.15), dry = random() < .3; px.add(P.LEAF, x + cos(a) * R(0, .6), y + R(.05, .4), z + sin(a) * R(0, .6), cos(a) * v + sx, up * R(.35, 1), sin(a) * v + sz, R(1.3, 3.2), R(.035, .1), 2.1, 2.6, g * (dry ? .5 : .2), g * (dry ? .4 : .34), g * .07); } }
+  s.vanish = (p, gone) => { const c = gone ? 1 : .5; for (let i = 0; i < 50 * c; i++) { const a = R(0, 6.283), y = p.y + R(.1, 1.8); px.add(P.EMBER, p.x + cos(a) * .3, y, p.z + sin(a) * .3, cos(a) * R(.3, 2.4), R(.4, 3), sin(a) * R(.3, 2.4), R(.8, 2.4), R(.006, .014), 1, -.6, 5, 4.4, 8); } for (let i = 0; i < 9 * c; i++) px.add(P.SMOKE, p.x + R(-.3, .3), p.y + R(.2, 1.5), p.z + R(-.3, .3), R(-.8, .8), R(.2, 1), R(-.8, .8), R(.9, 2), R(.4, .8), 1.5, -.4, .7, .68, .8); };
+  // what stays on a wizard for a moment after a hit: small flames, or sparks running over the robes
+  s.cling = (o, kind) => { for (let i = 0; i < 16; i++) after(i * .055, () => { if (o.down) return; const p = o.pos, k = 1 - i / 16; for (let j = 0; j < 3; j++) { const a = R(0, 6.283), q = R(.16, .34), y = p.y + R(.35, 1.55), x = p.x + cos(a) * q, z = p.z + sin(a) * q; if (kind === 'fire') { px.add(P.FLAME, x, y, z, R(-.2, .2), R(.5, 1.4), R(-.2, .2), R(.18, .4), R(.07, .17) * (.5 + k * .6), 1, -2, .85, .76, .68); if (j === 0) px.add(P.EMBER, x, y, z, R(-.8, .8), R(.6, 2), R(-.8, .8), R(.5, 1.3), R(.005, .01), 1, -.3, 9, 3.3, .6); } else px.add(P.SPARK, x, y, z, R(-2.4, 2.4), R(-1, 2.6), R(-2.4, 2.4), R(.08, .26), R(.003, .006), 2, 6, 6, 8, 14); } if (kind === 'lightning' && i % 3 === 0) px.add(P.GLOW, p.x, p.y + R(.6, 1.3), p.z, 0, 0, 0, .05, R(.35, .6) * k, 0, 0, .8, 1.1, 2.2); }); };
   // standing too close throws you
-  function shove(x, y, z, radius, power) { const p = player.pos, dx = p.x - x, dy = p.y + .9 - y, dz = p.z - z, d = Math.hypot(dx, dy, dz); if (d > radius || !player.push) return; const k = (1 - d / radius) ** .7 * power, h = Math.max(.3, Math.hypot(dx, dz)); player.push(dx / h * k, k * .62, dz / h * k); }
-  function explode(p) {
-    const gy = H(p.x, p.z), y = Math.max(p.y, gy + .25), air = y - gy > 2.2; audio.play('boom', { gain: 1.25, pos: { x: p.x, y, z: p.z }, ref: 15, vary: .07, wet: .6 });
+  function shove(x, y, z, radius, power, kind, by) { s.onBlast?.(kind, x, y, z, radius, power, by); const p = player.pos, dx = p.x - x, dy = p.y + .9 - y, dz = p.z - z, d = Math.hypot(dx, dy, dz); if (d > radius || !player.push) return; const near = 1 - d / radius, k = near ** .7 * power, h = Math.max(.3, Math.hypot(dx, dz)); player.push(dx / h * k, k * .62, dz / h * k); s.onHit?.(kind, near, by, x - p.x, z - p.z); }
+  function explode(p, by = null) {
+    const gy = H(p.x, p.z), y = Math.max(p.y, gy + .25), air = y - gy > 2.2; audio.play('boom', { gain: audio.MIX?.boom ?? 1, pos: { x: p.x, y, z: p.z }, ref: 15, vary: .07, wet: .6 });
     px.add(P.GLOW, p.x, y + .6, p.z, 0, 0, 0, .22, 6.5, 0, 0, 5, 2, .5); px.add(P.GLOW, p.x, y + .4, p.z, 0, 0, 0, .07, 3.4, 0, 0, 22, 17, 10); if (!air) px.add(P.RING, p.x, gy + .35, p.z, 0, 0, 0, .55, 8.5, 0, 0, 1.3, .75, .36);
     for (let i = 0; i < 62; i++) { const a = R(0, 6.283), e = air ? R(-1, 1) : random() ** .7, v = R(4, 15) * (1 - e * .2), c = Math.sqrt(1 - e * e); px.add(P.FLAME, p.x + cos(a) * c * .3, y + e * .2, p.z + sin(a) * c * .3, cos(a) * c * v, e * v * .9 + 1, sin(a) * c * v, R(.45, 1.25), R(.55, 1.35), 4.4, -3.2, 1.05, .95, .85, R(0, .07)); }
     for (let i = 0; i < 26; i++) { const a = R(0, 6.283), v = R(1.5, 7), b = R(.25, .55); px.add(P.SMOKE, p.x, y + .3, p.z, cos(a) * v, R(1, 6), sin(a) * v, R(1.8, 4.2), R(.9, 1.9), 2.4, -.9, b * 1.5, b * 1.32, b * 1.18, R(.12, .5)); }
     for (let i = 0; i < 130; i++) { const a = R(0, 6.283), v = R(2, 17), e = R(.15, 1); px.add(P.EMBER, p.x, y + .2, p.z, cos(a) * v * (1 - e * .5), e * v * .9, sin(a) * v * (1 - e * .5), R(.7, 2.8), R(.008, .022), 1.5, 3.5, 11, R(2.6, 4.6), .7); }
     if (!air) for (let i = 0; i < 46; i++) { const a = R(0, 6.283), v = R(2, 9), c = R(.03, .09); px.add(P.DIRT, p.x, gy + .1, p.z, cos(a) * v * .7, R(3, 10), sin(a) * v * .7, R(.7, 1.5), R(.02, .07), .5, 14, c * 1.2, c, c * .6); }
-    world.impulse({ x: p.x, z: p.z, radius: 10, strength: air ? .6 : 1.5 }); shove(p.x, y, p.z, 5.5, 11); if (y - gy < 3) leaves(p.x, gy, p.z, 90, 9, 9); const L = lights[2]; L.pos.set(p.x, y + 1.1, p.z); L.radius = 26; boomLight = 1;
+    world.impulse({ x: p.x, z: p.z, radius: 10, strength: air ? .6 : 1.5 }); shove(p.x, y, p.z, 5.5, 11, 'fire', by); if (y - gy < 3) leaves(p.x, gy, p.z, 90, 9, 9); const L = lights[2]; L.pos.set(p.x, y + 1.1, p.z); L.radius = 26; boomLight = 1;
     if (!air) { burn(p.x, p.z, 2.1); fires.push({ x: p.x, z: p.z, y: gy, t: 0, life: R(6, 8), r: 1.5, spread: 0, acc: 0, snd: audio.loop('fire', { pos: { x: p.x, y: gy + .4, z: p.z }, ref: 4, gain: 0 }) }); if (fires.length > 6) end(fires.shift()); }
     const d = camera.position.distanceTo(p); after(d / 343, () => { player.shake(Math.min(.85, 9 / (d + 4))); player.kick(Math.min(.5, 4 / (d + 3))); shock = Math.max(shock, Math.min(1, 7 / (d + 4))); });
   }
   const end = f => f.snd.stop(.3); let boomLight = 0, last = strikes[0];
   const LEAD = .11;   // seconds the faint leader takes to feel its way down before the strike lands
-  function strike(p) {
-    const k = strikes.reduce((a, b) => b.t > a.t ? b : a); k.at.copy(p); k.t = -LEAD; k.jit = -1; k.arcs = 0; k.arcJit = 0; const a = R(0, 6.283), q = R(6, 26); k.sx = cos(a) * q; k.sz = sin(a) * q; storm = 1; after(LEAD, () => land(k));
+  function strike(p, by = null) {
+    const k = strikes.reduce((a, b) => b.t > a.t ? b : a); k.at.copy(p); k.by = by; k.t = -LEAD; k.jit = -1; k.arcs = 0; k.arcJit = 0; const a = R(0, 6.283), q = R(6, 26); k.sx = cos(a) * q; k.sz = sin(a) * q; storm = 1; after(LEAD, () => land(k));
   }
   function land(k) {
-    last = k; const at = k.at; k.arcs = 1; shove(at.x, at.y, at.z, 6.5, 12); leaves(at.x, at.y, at.z, 80, 11, 10);
-    audio.play('bolt', { gain: 1.5, pos: at, ref: 24, vary: .06, wet: .5 }); audio.play('arc', { gain: .8, pos: at, ref: 9, when: .12 });
+    last = k; const at = k.at; k.arcs = 1; shove(at.x, at.y, at.z, 5, 7.5, 'lightning', k.by); leaves(at.x, at.y, at.z, 80, 11, 10);
+    audio.play('bolt', { gain: audio.MIX?.bolt ?? 1, pos: at, ref: 24, vary: .06, wet: .45 });
     world.impulse({ x: at.x, z: at.z, radius: 13, strength: 2 }); burn(at.x, at.z, 1.3);
     // the scorch branches outward the way real strikes scar a field
     for (let b = 0; b < 7; b++) { let a = b / 7 * 6.283 + R(-.35, .35), x = at.x, z = at.z; const n = 5 + random() * 7 | 0; for (let i = 0; i < n; i++) { a += R(-.55, .55); x += cos(a) * .36; z += sin(a) * .36; burn(x, z, .5 * (1 - i / n * .5), .95); } }
@@ -95,8 +98,9 @@ export function createSpells({ world, view, camera, audio, player, post }) {
         const moved = Math.hypot(b.pos.x - b.prev.x, b.pos.z - b.prev.z); if (moved > .5) { b.prev.copy(b.pos); leaves(b.pos.x, g + .25, b.pos.z, Math.ceil(near * 4), 3.2, 3, b.vel.x * .2, b.vel.z * .2); if (h < .95) burn(b.pos.x + R(-.1, .1), b.pos.z + R(-.1, .1), R(.24, .5) * (1.25 - h * .6), .9, .9); } }
       if (li < 2) { const L = lights[li++], f = .85 + .15 * sin(time * 47) * sin(time * 31); L.pos.copy(b.pos); L.radius = 13; L.color.setRGB(15 * f, 5.4 * f, 1.3 * f); }
       if (b.pos.y < g + .32 || b.t > 3.2) finish(b);
-      else if (!b.mine) { const q = player.pos; if (Math.hypot(b.pos.x - q.x, b.pos.z - q.z) < .75 && b.pos.y > q.y - .1 && b.pos.y < q.y + 2) { s.onEvent?.({ k: 'hit', i: b.id, p: [b.pos.x, b.pos.y, b.pos.z].map(v => +v.toFixed(2)) }); finish(b); } } }
-    for (let i = fires.length; i--;) { const f = fires[i]; f.t += dt; const k = Math.min(1, f.t * 2) * Math.max(0, 1 - Math.max(0, f.t - f.life * .45) / (f.life * .55)); f.snd.set(k * 1.1); f.r = 1.4 + Math.min(f.t, 3.5) * .42;
+      else if (b.mine) { if (s.targets) for (const o of s.targets) { const q = o.pos; if (!o.down && Math.hypot(b.pos.x - q.x, b.pos.z - q.z) < .75 && b.pos.y > q.y - .1 && b.pos.y < q.y + 2) { finish(b); break; } } }
+      else { const q = player.pos; if (Math.hypot(b.pos.x - q.x, b.pos.z - q.z) < .75 && b.pos.y > q.y - .1 && b.pos.y < q.y + 2) { s.onEvent?.({ k: 'hit', i: b.id, p: [b.pos.x, b.pos.y, b.pos.z].map(v => +v.toFixed(2)) }); finish(b); } } }
+    for (let i = fires.length; i--;) { const f = fires[i]; f.t += dt; const k = Math.min(1, f.t * 2) * Math.max(0, 1 - Math.max(0, f.t - f.life * .45) / (f.life * .55)); f.snd.set(k * (audio.MIX?.fire ?? .6)); f.r = 1.4 + Math.min(f.t, 3.5) * .42;
       f.spread += dt; if (f.spread > .22 && f.t < 4) { f.spread = 0; const a = R(0, 6.283); burn(f.x + cos(a) * f.r * .92, f.z + sin(a) * f.r * .92, R(.35, .75), .8); }
       for (f.acc += dt * 85 * k; f.acc > 1; f.acc--) { const a = R(0, 6.283), q = f.t < 1 ? Math.sqrt(random()) * f.r : f.r * R(.72, 1.02), x = f.x + cos(a) * q, z = f.z + sin(a) * q, y = H(x, z); px.add(P.FLAME, x, y + R(.02, .2), z, R(-.15, .15), R(.5, 1.5), R(-.15, .15), R(.35, .85), R(.18, .46) * (.6 + k * .6), 1, -1.9, .8, .72, .66); if (random() < .28) px.add(P.EMBER, x, y + .3, z, R(-.4, .4), R(.8, 2.6), R(-.4, .4), R(.8, 2.4), R(.005, .011), .5, -.4, 9, 3.3, .6); if (random() < .2) px.add(P.SMOKE, x, y + .6, z, 0, R(.6, 1.3), 0, R(1.8, 3.6), R(.35, .8), .5, -.25, .5, .44, .4); }
       if (boomLight < .12 && i === fires.length - 1) { const L = lights[2], v = k * (.75 + .25 * sin(time * 19) * sin(time * 13.3 + 1)); L.pos.set(f.x, f.y + .8, f.z); L.radius = 9; L.color.setRGB(5.5 * v, 2 * v, .45 * v); }

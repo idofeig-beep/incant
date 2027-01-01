@@ -36,8 +36,8 @@ void main(){
     b.y*=exp(-uSlow*mix(.30,1.05,smoothstep(.75,.98,inner))); b.x=max(0.,b.x-uSlow/110.*step(b.y,.05)); b.z=max(0.,b.z-uSlow*(.012+.016*b.z)); }
   oA=vec4(x,v); oB=b;
 }`;
-export function createSim({ renderer, noise, shared }) {
-  let size = 1024; const WORLD = 80;
+export function createSim({ renderer, noise, shared, mobile }) {
+  let size = 1024; const WORLD = mobile ? 40 : 80, HALF = WORLD / 2 + 1;
   const scene = new THREE.Scene(), cam = new THREE.Camera(); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   const V4 = (n) => Array.from({ length: n }, () => new THREE.Vector4());
   const U = { uA: { value: null }, uB: { value: null }, uNoise: { value: noise }, uShift: { value: new THREE.Vector2() }, uWin: shared.uWin, uDt: { value: 0 }, uSlow: { value: 0 }, uTime: shared.uTime, uFoot: { value: new THREE.Vector4() }, uFootV: { value: new THREE.Vector2() }, uShock: shared.uShock, uPush: { value: V4(8) }, uPushD: { value: V4(8) }, uBurn: { value: V4(8) }, uNP: { value: 0 }, uNB: { value: 0 }, uNW: { value: 0 }, uNK: { value: 0 }, uWalk: { value: V4(7) }, uWake: { value: V4(4) }, uWakeD: { value: V4(4) } };
@@ -46,7 +46,7 @@ export function createSim({ renderer, noise, shared }) {
   let rt = [];
   function alloc(s) { size = s; rt.forEach(r => r.dispose()); rt = [0, 1].map(() => new THREE.WebGLRenderTarget(s, s, { count: 2, type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false }));
     const o = renderer.getRenderTarget(); for (const r of rt) { renderer.setRenderTarget(r); renderer.setClearColor(0, 0); renderer.clear(); } renderer.setRenderTarget(o); cur = 0; first = true; }
-  let cur = 0, first = true, slow = 0, gx = 0, gz = 0; alloc(1024);
+  let cur = 0, first = true, slow = 0, gx = 0, gz = 0; alloc(mobile ? 384 : 1024);
   const pushes = V4(32), dirs = V4(32), burns = V4(64), heats = new Float32Array(64); let np = 0, nb = 0, si = 0;
   return {
     alloc,
@@ -67,7 +67,7 @@ export function createSim({ renderer, noise, shared }) {
       for (let i = 0; i < b; i++) { U.uBurn.value[i].copy(burns[i]); U.uPushD.value[i].w = heats[i]; }
       for (let i = a; i < np; i++) { pushes[i - a].copy(pushes[i]); dirs[i - a].copy(dirs[i]); } np -= a;
       for (let i = b; i < nb; i++) { burns[i - b].copy(burns[i]); heats[i - b] = heats[i]; } nb -= b;
-      U.uNP.value = a; U.uNB.value = b; U.uNK.value = nk; nk = 0; let w = 0; for (const o of walkers) if (o.on && o.ground && Math.abs(o.pos.x - pos.x) < 41 && Math.abs(o.pos.z - pos.z) < 41) U.uWalk.value[w++].set(o.pos.x, o.pos.z, o.vel.x, o.vel.z); U.uNW.value = w; const src = rt[cur], dst = rt[cur ^= 1]; U.uA.value = src.textures[0]; U.uB.value = src.textures[1];
+      U.uNP.value = a; U.uNB.value = b; U.uNK.value = nk; nk = 0; let w = 0; for (const o of walkers) if (o.on && o.ground && Math.abs(o.pos.x - pos.x) < HALF && Math.abs(o.pos.z - pos.z) < HALF) U.uWalk.value[w++].set(o.pos.x, o.pos.z, o.vel.x, o.vel.z); U.uNW.value = w; const src = rt[cur], dst = rt[cur ^= 1]; U.uA.value = src.textures[0]; U.uB.value = src.textures[1];
       const o = renderer.getRenderTarget(), ac = renderer.autoClear; renderer.autoClear = false; renderer.setRenderTarget(dst); renderer.render(scene, cam); renderer.setRenderTarget(o); renderer.autoClear = ac;
       shared.uSimA.value = dst.textures[0]; shared.uSimB.value = dst.textures[1];
     },

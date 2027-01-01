@@ -8,7 +8,7 @@ const num = (x, a, b, d = 0) => Number.isFinite(x = +x) ? Math.max(a, Math.min(b
 
 export function createNet({ local = false } = {}) {
   const me = rid(10), relay = createRelay({ local }), n = { me, relay, lobby: null, peers: new Map(), lobbies: new Map(), status: '', on: {}, profile: {}, track: null };
-  const emit = (e, ...a) => n.on[e]?.(...a); let members = [], beat = 0, lastOut = 0, searching = false, joining = null, watching = false, version = 1;
+  const emit = (e, ...a) => n.on[e]?.(...a); let members = [], beat = 0, lastOut = 0, searching = false, joining = null, watching = false, version = 2;
   relay.onState = c => emit('relay', c);
   relay.subscribe(`${V}/p/${me}`, signal);
 
@@ -66,13 +66,13 @@ export function createNet({ local = false } = {}) {
   async function attach(p) { const t = p.pc.getTransceivers().find(t => t.receiver.track?.kind === 'audio'); if (t) { p.audio = t.sender; if (t.direction !== 'sendrecv') t.direction = 'sendrecv'; if (n.track) await t.sender.replaceTrack(n.track); } }
   n.setTrack = t => { n.track = t; for (const p of n.peers.values()) p.audio?.replaceTrack(t).catch(() => {}); };
   function connect(id, offer) {
-    const pc = new RTCPeerConnection({ iceServers: ICE }), p = { id, pc, ice: [], open: false, born: performance.now(), heard: performance.now(), name: 'Wizard', look: null, muted: false, seq: -1, buf: [] }; n.peers.set(id, p);
+    const pc = new RTCPeerConnection({ iceServers: ICE }), p = { id, pc, ice: [], open: false, born: performance.now(), heard: performance.now(), name: 'Wizard', look: null, muted: false, vol: 1, seq: -1, buf: [] }; n.peers.set(id, p);
     p.fast = pc.createDataChannel('f', { negotiated: true, id: 1, ordered: false, maxRetransmits: 0 }); p.fast.binaryType = 'arraybuffer'; p.sure = pc.createDataChannel('s', { negotiated: true, id: 2 });
     pc.onicecandidate = e => { if (e.candidate) tell(p, { k: 'ice', c: e.candidate.toJSON() }); }; pc.ontrack = e => { p.stream = new MediaStream([e.track]); emit('voice', p); };
     pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') { if (offer && !p.again) { p.again = 1; pc.restartIce(); pc.createOffer({ iceRestart: true }).then(o => pc.setLocalDescription(o)).then(() => tell(p, { k: 'offer', sdp: pc.localDescription })).catch(bad); } else if (p.again || !offer) setTimeout(() => { if (pc.connectionState === 'failed') drop(p, 'lost'); }, offer ? 0 : 5000); } };
     p.sure.onopen = () => { p.open = true; p.heard = performance.now(); raw(p, { k: 'hello', ...n.profile }); emit('join', p); };
     p.sure.onmessage = e => { p.heard = performance.now(); if (typeof e.data !== 'string' || e.data.length > 4000) return; let m; try { m = JSON.parse(e.data); } catch { return; } if (m && typeof m === 'object') event(p, m); };
-    p.fast.onmessage = e => { p.heard = performance.now(); if (e.data.byteLength === 26) state(p, new DataView(e.data)); };
+    p.fast.onmessage = e => { p.heard = performance.now(); if (e.data.byteLength === 27) state(p, new DataView(e.data)); };
     if (offer) { pc.addTransceiver('audio', { direction: 'sendrecv' }); attach(p).then(() => pc.setLocalDescription()).then(() => tell(p, { k: 'offer', sdp: pc.localDescription })).catch(bad); }
     return p;
   }
@@ -85,9 +85,9 @@ export function createNet({ local = false } = {}) {
     else if (m.k === 'members') { if (Array.isArray(m.list) && p.id === n.lobby?.host) { members = m.list.filter(isId).slice(0, MAX); if (!members.includes(me)) members.push(me); } }
     else if (m.k === 'bye') drop(p, 'left'); else emit('event', p, m);
   }
-  // ---- movement: 26 bytes, 30 times a second
-  const out = new DataView(new ArrayBuffer(26)); let seq = 0;
-  n.sendState = (x, y, z, yaw, pitch, vx, vy, vz, flags, talk) => { seq = seq + 1 & 65535; lastOut = performance.now(); out.setUint16(0, seq); out.setFloat32(2, x); out.setFloat32(6, y); out.setFloat32(10, z); out.setInt16(14, ((yaw / Math.PI % 2 + 3) % 2 - 1) * 32767); out.setInt16(16, pitch * 20000); out.setInt16(18, vx * 500); out.setInt16(20, vy * 500); out.setInt16(22, vz * 500); out.setUint8(24, flags); out.setUint8(25, talk * 255); for (const p of n.peers.values()) if (p.fast.readyState === 'open' && p.fast.bufferedAmount < 2000) p.fast.send(out.buffer); };
-  function state(p, d) { const s = d.getUint16(0); if (p.seq >= 0 && (s - p.seq & 65535) > 32768) return; p.seq = s; const o = p.buf.length > 20 ? p.buf.shift() : {}; o.t = performance.now(); o.x = num(d.getFloat32(2), -900, 900); o.y = num(d.getFloat32(6), -200, 500); o.z = num(d.getFloat32(10), -900, 900); o.yaw = d.getInt16(14) / 32767 * Math.PI; o.pitch = num(d.getInt16(16) / 20000, -1.5, 1.5); o.vx = num(d.getInt16(18) / 500, -40, 40); o.vy = num(d.getInt16(20) / 500, -40, 40); o.vz = num(d.getInt16(22) / 500, -40, 40); o.flags = d.getUint8(24); o.talk = d.getUint8(25) / 255; p.buf.push(o); }
+  // ---- movement: 27 bytes, 30 times a second
+  const out = new DataView(new ArrayBuffer(27)); let seq = 0;
+  n.sendState = (x, y, z, yaw, pitch, vx, vy, vz, flags, talk, hp = 100) => { seq = seq + 1 & 65535; lastOut = performance.now(); out.setUint16(0, seq); out.setFloat32(2, x); out.setFloat32(6, y); out.setFloat32(10, z); out.setInt16(14, ((yaw / Math.PI % 2 + 3) % 2 - 1) * 32767); out.setInt16(16, pitch * 20000); out.setInt16(18, vx * 500); out.setInt16(20, vy * 500); out.setInt16(22, vz * 500); out.setUint8(24, flags); out.setUint8(25, talk * 255); out.setUint8(26, hp); for (const p of n.peers.values()) if (p.fast.readyState === 'open' && p.fast.bufferedAmount < 2000) p.fast.send(out.buffer); };
+  function state(p, d) { const s = d.getUint16(0); if (p.seq >= 0 && (s - p.seq & 65535) > 32768) return; p.seq = s; const o = p.buf.length > 20 ? p.buf.shift() : {}; o.t = performance.now(); o.x = num(d.getFloat32(2), -900, 900); o.y = num(d.getFloat32(6), -200, 500); o.z = num(d.getFloat32(10), -900, 900); o.yaw = d.getInt16(14) / 32767 * Math.PI; o.pitch = num(d.getInt16(16) / 20000, -1.5, 1.5); o.vx = num(d.getInt16(18) / 500, -40, 40); o.vy = num(d.getInt16(20) / 500, -40, 40); o.vz = num(d.getInt16(22) / 500, -40, 40); o.flags = d.getUint8(24); o.talk = d.getUint8(25) / 255; o.hp = Math.min(100, d.getUint8(26)); p.buf.push(o); }
   return n;
 }

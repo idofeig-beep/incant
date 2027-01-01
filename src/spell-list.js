@@ -1,10 +1,16 @@
-// Every way a spell may be pronounced, in ARPABET sounds. More rows = more forgiving of accents.
-const S = (label, ...says) => ({ label, score: 2, threshold: .06, matches: says.map(t => ({ tokens: t.split(' ') })) });
+// Every way a spell may be pronounced, in ARPABET sounds. a|b means either sound, '-' means the sound may be missing.
+// The accented rows come from listening to what the model hears when people with other accents say the word.
+const all = t => t.split(' ').reduce((acc, p) => acc.flatMap(a => p.split('|').map(x => x === '-' ? a : [...a, ...x.split('+')])), [[]]);
+const S = (label, ...rows) => { const seen = new Set(), matches = []; for (const [pattern, threshold, score] of rows) for (const tokens of all(pattern)) { const k = tokens.join(' '); if (!seen.has(k)) { seen.add(k); matches.push({ tokens, threshold, score }); } } return { label, matches }; };
 export const SPELLS = [
-  S('fire', 'F AY1 ER0 B AO2 L', 'F AY1 ER0 B AO0 L', 'F AY1 ER0 B AO1 L', 'F AY1 R B AO2 L', 'F AY1 R B AO1 L', 'F AY1 ER0 B AA1 L',
-    'F AY1 AH0 B AO1 L', 'F AY1 ER0 B OW1 L', 'F AY1 Y ER0 B AO1 L', 'F AY1 EH0 R B OW1 L', 'F AY1 ER0 B OW0 L', 'F AY1 EH1 R B AO1 L'),
-  S('lightning', 'L AY1 T N IH0 NG', 'L AY1 T AH0 N IH0 NG', 'L AY1 T N IY0 NG', 'L AY1 T N IH1 NG', 'L AY1 T IH0 N IH0 NG', 'L AY1 T N IH0 NG G',
-    'L AY1 T N IH0 N', 'L AY1 T N IY1 NG', 'L AY1 T N IY0 N', 'L AY1 T EH0 N IH0 NG'),
+  S('fire',
+    ['F AY1 ER0|R|AH0|Y+ER0|EH0+R B AO1|AO2|AO0|OW1|OW0|AA1|AH0|UH1 L', .05, 2.5],
+    ['F AY1|EY1|EH1 ER0|R|L|AH0|D|L+AH0|- B AO1|OW1|UH1 L', .03, 3],
+    ['F AY1|EY1 ER0|- B|D+B AO1|OW1', .05, 2.5], ['F AY1 ER0 W AO1|OW1 L', .08, 2], ['f ēi|èi b|b+ù ó+l+e|l+e|ó', .05, 2.5], ['f ēi h é B OW1 L', .05, 2.5]),
+  S('lightning',
+    ['L AY1 T N|AH0+N|IH0+N|EH0+N|ER0+N IH0|IH1|IY0|IY1 NG|N', .05, 2.5],
+    ['L EY1|EH1|IH1|AY1 T|D|K N|AH0+N|ER0+N|L|M IH0|IY0 NG|N', .03, 3],
+    ['L AY1|EY1 T|K IH0 NG', .06, 2.5], ['L AY1|EY1 T M|L IY1|IY0', .06, 2.5], ['l ái t iān|īng', .05, 2.5]),
 ];
 // What the spellbook (Tab) shows.
 export const SPELL_INFO = [

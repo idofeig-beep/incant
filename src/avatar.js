@@ -1,195 +1,211 @@
-// Third-person wizards. One shared set of vertex data; each wizard owns a skeleton, its colours and an index list
-// that picks the hat, beard and hair it wears. Three draw calls up close, one beyond 20 m.
+// Stylised wizards. One block of vertex data, one cloth shader and one glow shader for everybody.
+// Each wizard owns a skeleton, its colours and an index list with the parts it wears.
+// All body garments share one weight field and one sway field, so layers of cloth can never cross each other.
 import * as THREE from 'three';
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion, DEG = Math.PI / 180;
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x, smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 export const OPTIONS = {
-  hat: ['Pointed hat', 'Wide brim', 'Hood', 'No hat'], beard: ['Long beard', 'Short beard', 'Clean shaven'], hair: ['Long hair', 'Short hair', 'Bald'], face: ['Weathered', 'Young', 'Stern'],
-  robe: ['#20294a', '#3a1722', '#1d3a30', '#3b2a4e', '#5a4630', '#2b2d31', '#6b2f1d', '#7d7a70'],
-  trim: ['#d9a54a', '#c9ccd4', '#b5683a', '#8f2f2a', '#5f8f86', '#e3d3a6', '#7a6bb0', '#3b3f46'],
+  hat: ['Crooked hat', 'Giant brim', 'Horned hood', 'Star cap', 'Antler crown'], cloak: ['Mantle', 'Feathers', 'Tattered cape'], beard: ['Swooping', 'Braided', 'Curly', 'None'], eyes: ['Round', 'Drowsy', 'Sharp', 'Starry'],
+  robe: ['#3b4a86', '#7b2f3b', '#2f6b57', '#5b3b82', '#8a6236', '#3c4350', '#a5502c', '#b3a888'],
+  trim: ['#e3a83c', '#d6dbe4', '#c9703a', '#c8443c', '#58b3a0', '#f0dca0', '#9a86e0', '#4a4f5c'],
+  hatColor: ['#2a3160', '#571f33', '#1f4d48', '#43275f', '#5f4226', '#262b36', '#7c3520', '#8d8467'],
+  beardColor: ['#efe8da', '#b9b4ae', '#4a4245', '#8a5230', '#c98a3c', '#b9482a', '#7fa9b8', '#a98bc4'],
+  eyeColor: ['#ffc24a', '#6fe3ff', '#8dff7a', '#ff7a4a', '#c79bff', '#ff6fa8', '#f4f2d8', '#4fa0ff'],
   skin: ['#e0b394', '#c98f70', '#b57a56', '#99633f', '#7b4b2f', '#5a3623', '#d6a382', '#3f271b'],
-  hairColor: ['#d9d6cf', '#8d8a86', '#3a3634', '#5b3a22', '#8a5a2e', '#a3401f', '#c9a567', '#1c1a1a'],
 };
+// robe, trim, hat, beard, eyes: pairings that work
+const SETS = [[0, 0, 0, 0, 0], [1, 5, 1, 1, 3], [2, 1, 2, 0, 2], [3, 0, 3, 7, 4], [4, 4, 4, 3, 1], [5, 1, 5, 2, 1], [6, 5, 5, 0, 0], [7, 2, 6, 5, 0], [0, 1, 3, 6, 1], [2, 0, 4, 4, 0], [1, 0, 5, 2, 5], [3, 1, 0, 1, 6]];
 export function defaultLook(seed = 0) {
-  let h = 2166136261; for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); const r = n => { h = Math.imul(h ^ (h >>> 15), 2246822507); h ^= h >>> 13; return (h >>> 0) % n; }; const pick = k => OPTIONS[k][r(OPTIONS[k].length)];
-  const hat = [0, 0, 0, 1, 1, 2][r(6)]; return { hat, beard: [0, 0, 1, 2][r(4)], hair: r(2), face: r(3), robe: pick('robe'), trim: OPTIONS.trim[r(5)], skin: OPTIONS.skin[r(7)], hairColor: OPTIONS.hairColor[r(7)] };
+  let h = 2166136261; for (const c of 'w' + seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619); const r = n => { h = Math.imul(h ^ (h >>> 15), 2246822507); h ^= h >>> 13; return (h >>> 0) % n; }, s = SETS[r(SETS.length)], O = OPTIONS;
+  return { hat: r(5), cloak: r(3), beard: [0, 0, 1, 2, 3][r(5)], eyes: r(4), robe: O.robe[s[0]], trim: O.trim[s[1]], hatColor: O.hatColor[s[2]], beardColor: O.beardColor[s[3]], eyeColor: O.eyeColor[s[4]], skin: O.skin[r(7)] };
 }
 
-// wrist position, finger direction, back-of-hand direction in chest space (chest rest frame), elbow hint; fingers as in view.js
+// right arm poses in chest rest space: wrist, finger direction, back of hand, elbow (segments stretch a little, like a cartoon); fingers [spread, knuckle, tip]
 const ARM = {
-  idle:   { p: [.315, .965, -.13], f: [-.10, -.88, -.45], u: [.88, .05, -.25], e: [.55, 1.10, .25], g: [[4, 6, 14, 12], [3, 6, 14, 8], [0, 10, 18, 10], [-2, 14, 22, 12], [-5, 16, 24, 14]] },
-  listen: { p: [.285, 1.300, -.385], f: [-.02, .50, -.86], u: [.18, -.84, -.48], e: [.52, .95, .05], g: [[14, -12, 6, 6], [12, -10, 4, 2], [3, -6, 8, 4], [-7, -3, 10, 6], [-17, 0, 10, 6]] },
-  back:   { p: [.370, 1.420, .020], f: [.05, .95, -.12], u: [.10, .10, .99], e: [.66, 1.10, .25], g: [[6, 4, 16, 14], [6, 4, 14, 8], [1, 8, 18, 10], [-3, 12, 20, 12], [-10, 14, 20, 12]] },
-  push:   { p: [.120, 1.395, -.480], f: [-.06, .92, -.35], u: [.05, .36, .93], e: [.48, 1.02, -.10], g: [[16, -16, 2, 2], [14, -14, -6, -2], [3, -12, -4, 0], [-9, -10, -2, 0], [-22, -8, -2, 0]] },
-  raise:  { p: [.275, 1.800, -.170], f: [-.05, .99, -.10], u: [.25, .08, .96], e: [.60, 1.45, .12], g: [[12, -6, 8, 6], [10, -10, 0, 0], [2, -4, 6, 4], [-6, 2, 10, 6], [-14, 4, 12, 8]] },
-  strike: { p: [.150, 1.180, -.450], f: [-.08, -.18, -.98], u: [.16, .97, -.17], e: [.50, .98, .02], g: [[2, 10, 26, 24], [3, -18, -12, -6], [0, 24, 46, 26], [-2, 32, 52, 30], [-4, 34, 50, 30]] },
+  idle:   { p: [.600, .875, -.160], f: [.34, -.74, -.58], u: [.80, .55, -.24], e: [.435, 1.085, -.010], g: [[0, 16, 20], [0, 20, 24], [0, 24, 28], [0, 10, 12]] },
+  listen: { p: [.690, 1.170, -.430], f: [.14, .80, -.58], u: [.34, -.50, -.80], e: [.490, 1.070, -.090], g: [[10, -8, 4], [0, -4, 6], [-12, -2, 8], [10, -12, 2]] },
+  back:   { p: [.790, 1.165, .040], f: [.45, .88, .10], u: [-.10, .05, .99], e: [.540, 1.090, .000], g: [[6, 8, 16], [0, 12, 18], [-6, 16, 20], [4, 2, 8]] },
+  push:   { p: [.560, 1.190, -.560], f: [.02, .93, -.36], u: [-.05, .36, .93], e: [.525, 1.090, -.160], g: [[14, -14, -4], [0, -12, -2], [-16, -8, 0], [16, -14, 0]] },
+  raise:  { p: [.850, 1.565, -.220], f: [.40, .90, -.16], u: [-.45, .15, .88], e: [.605, 1.180, -.100], g: [[12, -10, 0], [0, -6, 2], [-14, 0, 6], [14, -10, 2]] },
+  strike: { p: [.500, .900, -.520], f: [.02, -.40, -.92], u: [.15, .90, -.40], e: [.490, 1.070, -.160], g: [[3, -10, -4], [0, 26, 34], [0, 32, 38], [0, 18, 20]] },
 };
 const PN = Object.keys(ARM);
-const TL = { fire: [[.13, 'back', 26, .95], [.38, 'push', 38, .62], [.70, 'push', 14, .8], [9, null, 8, .86]], lightning: [[.17, 'raise', 24, .8], [.48, 'strike', 42, .58], [.80, 'strike', 14, .8], [9, null, 7.5, .86]] };
+const TL = { fire: [[.15, 'back', 24, .95], [.42, 'push', 36, .58], [.76, 'push', 13, .8], [9, null, 7.5, .8]], lightning: [[.22, 'raise', 22, .72], [.52, 'strike', 40, .55], [.86, 'strike', 13, .8], [9, null, 7, .8]] };
 
 const _a = new V3(), _b = new V3(), _c = new V3(), _d = new V3(), _e = new V3(), _q = new Q4(), _q1 = new Q4(), _q2 = new Q4(), _m = new THREE.Matrix4(), _x = new V3(), _y = new V3(), _z = new V3();
 function frame(dir, up, out) { _z.copy(dir).normalize().negate(); _y.copy(up).addScaledVector(_z, -up.dot(_z)).normalize(); _x.crossVectors(_y, _z); _m.makeBasis(_x, _y, _z); return out.setFromRotationMatrix(_m); }
 function logQ(q, out) { const s = q.w < 0 ? -1 : 1, w = clamp(q.w * s, -1, 1), a = 2 * Math.acos(w), d = Math.sqrt(1 - w * w), k = d < 1e-5 ? 2 : a / d; return out.set(q.x * s * k, q.y * s * k, q.z * s * k); }
 function expQ(v, out) { const a = v.length(); if (a < 1e-6) return out.set(v.x / 2, v.y / 2, v.z / 2, 1).normalize(); const s = Math.sin(a / 2) / a; return out.set(v.x * s, v.y * s, v.z * s, Math.cos(a / 2)); }
-function rotv(x, y, z, out) { return expQ(_e.set(x, y, z), out); }
+const rotv = (x, y, z, out) => expQ(_e.set(x, y, z), out);
 class Spring { constructor(n, w, z) { this.x = new Float64Array(n); this.v = new Float64Array(n); this.t = new Float64Array(n); this.w = w; this.z = z; }
   step(dt) { const n = Math.max(1, Math.ceil(dt * 200)), h = dt / n, k = this.w * this.w, c = 2 * this.z * this.w; for (let s = 0; s < n; s++) for (let i = 0; i < this.x.length; i++) { this.v[i] += (k * (this.t[i] - this.x[i]) - c * this.v[i]) * h; this.x[i] += this.v[i] * h; } } }
 
-const MORPH_V = `attribute vec3 d1,d2,n1,n2; uniform vec2 uFace;`, MORPH = `transformed+=(uFace.x*d1+uFace.y*d2)*16.3835;`, MORPH_N = `objectNormal=normalize(objectNormal*(1.-uFace.x-uFace.y)+n1*uFace.x+n2*uFace.y);`;
-const LIGHT_P = `uniform vec3 uSunV,uSunC; uniform vec3 uLP[4]; uniform vec3 uLC[4]; uniform float uLR[4]; uniform float uFlash; varying vec3 vWP; varying float vAO; varying vec3 vRest;
-  void wLights(vec3 n,vec3 alb,float sss,inout vec3 dif){ vec3 N=inverseTransformDirection(n,viewMatrix); for(int i=0;i<4;i++){ vec3 d=uLP[i]-vWP; float l=length(d); float a=clamp(1.-l/max(uLR[i],.01),0.,1.); a*=a; dif+=alb*uLC[i]*a*clamp((dot(N,d/max(l,.01))+sss)/(1.+sss),0.,1.); } dif+=alb*vec3(.9,1.05,1.5)*uFlash*(.35+.65*clamp(N.y*.6+.4,0.,1.))*vAO; }`;
-const SUN = `IncidentLight sunL; sunL.direction=uSunV; sunL.color=uSunC*PI*mix(vAO,1.,.45); sunL.visible=true; RE_Direct(sunL,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);`;
+// The sway field. field() in JS below is the same maths, used by the automatic intersection test.
+const FIELD = `
+uniform vec3 uSway,uSwing; uniform vec4 uKick,uWind; uniform float uT,uLiftK,uDroop;
+vec3 field(vec3 r,vec4 m){ vec3 o=vec3(0.); vec2 wd=uWind.xy; float g=uWind.z;
+  if(m.x>.5){ float w=clamp((.96-r.y)/.95,0.,1.),w2=w*w; vec2 od=normalize(r.xz+vec2(1e-4,0.)); o.xz+=uSway.xz*w2;
+    float fr=smoothstep(-.35,.75,-od.y),R=exp(-(r.x-.13)*(r.x-.13)/.03),L=exp(-(r.x+.13)*(r.x+.13)/.03);
+    o.z+=w2*((min(uKick.x,0.)*R+min(uKick.y,0.)*L)*fr+(max(uKick.x,0.)*R+max(uKick.y,0.)*L)*(1.-fr)*.8);
+    float ph=dot(r.xz,wd)*5.-uT*3.2; o.xz+=wd*(sin(ph)*.016+sin(ph*1.7+r.y*5.)*.008+.05*g)*w2*(.35+g);
+    float lee=.30+.70*clamp(dot(od,wd)*.6+.5,0.,1.), pu=.5+.5*sin(uT*4.1-dot(r.xz,wd)*3.5+r.y*2.); float l=m.y*m.y*(uLiftK+lee*(.012+.075*g*(.45+.55*pu))); o+=vec3(od.x,.50,od.y)*l;
+    float fl=m.w*(.006+.022*g)*(.5+.5*sin(uT*11.+r.x*23.+r.z*19.)); o+=vec3(od.x,.3,od.y)*fl;
+    vec2 sw=uSwing.xz+wd*(.018+.05*g)*(1.+.7*sin(uT*3.1+r.x*6.)); float in_=min(0.,dot(sw,od)); sw-=od*in_; o.xz+=(sw+od*.022)*m.z; o.y-=uDroop*m.z;
+  } else { float a=atan(r.x,-r.z),d=dot(normalize(r.xz+1e-4),wd); o.y+=m.w*m.w*(.014*sin(a*2.-uT*2.3)+(.004+.045*g)*(.55-.45*d)+.010*g*sin(a*5.+uT*9.));
+    float ph=r.y*7.-uT*3.4; o.x+=m.w*wd.x*(.010+.030*g)*(.6+sin(ph)); o.z+=m.w*min(0.,wd.y*(.010+.030*g)*(sin(ph)-.3)); }
+  return o; }
+// capes rest on the arms and the torso: whatever the pose, a cape vertex is kept outside them
+uniform vec3 uArm[6]; uniform vec3 uTor[2];
+vec3 offArm(vec3 p,vec3 a,vec3 b,float r0,float r1){ vec3 ab=b-a; float t=clamp(dot(p-a,ab)/dot(ab,ab),0.,1.); vec3 q=p-a-ab*t; float d=length(q); return p+q/max(d,1e-3)*max(0.,mix(r0,r1,t)-d); }
+vec3 rest_(vec3 p,vec3 r){ vec3 ab=uTor[1]-uTor[0]; float t=clamp(dot(p-uTor[0],ab)/dot(ab,ab),0.,1.); vec3 q=p-uTor[0]-ab*t; float d=length(q),R=mix(.345,.300,t)*smoothstep(1.42,1.34,r.y)*step(.80,r.y); p+=q/max(d,1e-3)*max(0.,R-d);
+  for(int i=0;i<2;i++){ p=offArm(p,uArm[i*3],uArm[i*3+1],.112,.180); p=offArm(p,uArm[i*3+1],uArm[i*3+2],.180,.285); } t=clamp(dot(p-uTor[0],ab)/dot(ab,ab),0.,1.); q=p-uTor[0]-ab*t; d=length(q); R=mix(.345,.300,t)*smoothstep(1.42,1.34,r.y)*step(.80,r.y); p+=q/max(d,1e-3)*max(0.,R-d); return p; }`;
+function offArm(p, a, b, r0, r1) { const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z, t = clamp(((p[0] - a.x) * x + (p[1] - a.y) * y + (p[2] - a.z) * z) / (x * x + y * y + z * z), 0, 1), u = p[0] - a.x - x * t, v = p[1] - a.y - y * t, w = p[2] - a.z - z * t, d = Math.hypot(u, v, w), k = Math.max(0, r0 + (r1 - r0) * t - d) / Math.max(d, 1e-3); p[0] += u * k; p[1] += v * k; p[2] += w * k; }
+function restOn(p, ry, own) { const T = own.uTor.value, A = own.uArm.value, R = smooth(1.42, 1.34, ry) * (ry >= .8 ? 1 : 0); offArm(p, T[0], T[1], .345 * R, .300 * R); for (let i = 0; i < 2; i++) { offArm(p, A[i * 3], A[i * 3 + 1], .112, .180); offArm(p, A[i * 3 + 1], A[i * 3 + 2], .180, .285); } offArm(p, T[0], T[1], .345 * R, .300 * R); }
+function field(x, y, z, mx, my, mz, mw, u, o) {
+  const T = u.uT.value, wx = u.uWind.value.x, wz = u.uWind.value.y, g = u.uWind.value.z, K = u.uKick.value, S = u.uSway.value, N = u.uSwing.value; let ox = 0, oy = 0, oz = 0;
+  if (mx > .5) { const w = clamp((.96 - y) / .95, 0, 1), w2 = w * w, r = Math.hypot(x + 1e-4, z), dx = (x + 1e-4) / r, dz = z / r; ox += S.x * w2; oz += S.z * w2; const fr = smooth(-.35, .75, -dz), R = Math.exp(-((x - .13) ** 2) / .03), L = Math.exp(-((x + .13) ** 2) / .03);
+    oz += w2 * ((Math.min(K.x, 0) * R + Math.min(K.y, 0) * L) * fr + (Math.max(K.x, 0) * R + Math.max(K.y, 0) * L) * (1 - fr) * .8); const ph = (x * wx + z * wz) * 5 - T * 3.2, k = (Math.sin(ph) * .016 + Math.sin(ph * 1.7 + y * 5) * .008 + .05 * g) * w2 * (.35 + g); ox += wx * k; oz += wz * k;
+    const lee = .3 + .7 * clamp((dx * wx + dz * wz) * .6 + .5, 0, 1), pu = .5 + .5 * Math.sin(T * 4.1 - (x * wx + z * wz) * 3.5 + y * 2), l = my * my * (u.uLiftK.value + lee * (.012 + .075 * g * (.45 + .55 * pu))); ox += dx * l; oy += .5 * l; oz += dz * l;
+    const fl = mw * (.006 + .022 * g) * (.5 + .5 * Math.sin(T * 11 + x * 23 + z * 19)); ox += dx * fl; oy += .3 * fl; oz += dz * fl; const q = (.018 + .05 * g) * (1 + .7 * Math.sin(T * 3.1 + x * 6)); let sx = N.x + wx * q, sz = N.z + wz * q; const n = Math.min(0, sx * dx + sz * dz); sx -= dx * n; sz -= dz * n; ox += (sx + dx * .022) * mz; oz += (sz + dz * .022) * mz; oy -= u.uDroop.value * mz;
+  } else { const a = Math.atan2(x, -z), r = Math.hypot(x + 1e-4, z + 1e-4), d = ((x + 1e-4) * wx + (z + 1e-4) * wz) / r; oy += mw * mw * (.014 * Math.sin(a * 2 - T * 2.3) + (.004 + .045 * g) * (.55 - .45 * d) + .010 * g * Math.sin(a * 5 + T * 9)); const ph = y * 7 - T * 3.4; ox += mw * wx * (.010 + .030 * g) * (.6 + Math.sin(ph)); oz += mw * Math.min(0, wz * (.010 + .030 * g) * (Math.sin(ph) - .3)); }
+  o[0] = ox; o[1] = oy; o[2] = oz;
+}
 
-export async function createAvatars({ renderer, envMap, sunDir, sunColor, base = './assets/' }) {
-  const tl = new THREE.TextureLoader(), tex = (u, srgb, rep) => new Promise((ok, no) => tl.load(base + u, t => { t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; renderer.initTexture(t); ok(t); }, undefined, no));
-  const [meta, buf, skC, skN, skR, hairT, woolN, hemN, hemM, leC, pageC] = await Promise.all([fetch(base + 'avatar/avatar.json').then(r => r.json()), fetch(base + 'avatar/avatar.bin').then(r => r.arrayBuffer()), tex('avatar/skin_c.jpg', 1), tex('avatar/skin_n.jpg'), tex('avatar/skin_r.jpg'), tex('avatar/hair.png', 0), tex('view/wool_n.jpg', 0, 1), tex('view/hem_n.jpg', 0, 1), tex('view/hem_m.jpg', 0, 1), tex('view/leather_c.jpg', 1, 1), tex('view/pages_c.jpg', 1)]);
+export async function createAvatars({ renderer, sunDir, sunColor, base = './assets/avatar/' }) {
+  const [meta, buf] = await Promise.all([fetch(base + 'avatar.json').then(r => r.json()), fetch(base + 'avatar.bin').then(r => r.arrayBuffer())]);
+  const g = meta.geo, n = g.n, AT = { position: new THREE.BufferAttribute(new Int16Array(buf, g.pos, n * 4), 4), normal: new THREE.BufferAttribute(new Int8Array(buf, g.nor, n * 4), 4, true), ids: new THREE.BufferAttribute(new Uint8Array(buf, g.ids, n * 4), 4), mot: new THREE.BufferAttribute(new Uint8Array(buf, g.mot, n * 4), 4, true), skinIndex: new THREE.BufferAttribute(new Uint8Array(buf, g.si, n * 4), 4), skinWeight: new THREE.BufferAttribute(new Uint8Array(buf, g.sw, n * 4), 4, true) }, IDX = g.u32 ? new Uint32Array(buf, g.idx, g.ni) : new Uint16Array(buf, g.idx, g.ni);
+  const SPHERE = new THREE.Sphere(new V3(0, 1.3, 0), 2), cache = new Map();
+  function geometry(parts) { const key = parts.join(); let o = cache.get(key); if (o) return o; const I = new IDX.constructor(parts.reduce((s, p) => s + g.parts[p][1], 0)); let c = 0; for (const p of parts) { const [a, k] = g.parts[p]; I.set(IDX.subarray(a, a + k), c); c += k; } o = new THREE.BufferGeometry(); for (const a in AT) o.setAttribute(a, AT[a]); o.setIndex(new THREE.BufferAttribute(I, 1)); o.boundingSphere = SPHERE; cache.set(key, o); return o; }
 
-  // ---- shared geometry
-  const SPHERE = new THREE.Sphere(new V3(0, 1, 0), 1.6), GEO = {};
-  for (const [k, g] of Object.entries(meta.geo)) { const at = {}, n = g.n; const F = (o, s) => new THREE.BufferAttribute(new Float32Array(buf, o, n * s), s), B8 = o => new THREE.BufferAttribute(new Int8Array(buf, o, n * 4), 4, true), U8 = (o, nm) => new THREE.BufferAttribute(new Uint8Array(buf, o, n * 4), 4, nm), I16 = o => new THREE.BufferAttribute(new Int16Array(buf, o, n * 4), 4, true);
-    at.position = F(g.pos, 3); at.normal = B8(g.nor); at.uv = F(g.uv, 2); at.ids = U8(g.ids, false); at.skinIndex = U8(g.si, false); at.skinWeight = U8(g.sw, true); if (g.d1 !== undefined) { at.d1 = I16(g.d1); at.d2 = I16(g.d2); at.n1 = B8(g.n1); at.n2 = B8(g.n2); }
-    GEO[k] = { at, idx: g.u32 ? new Uint32Array(buf, g.idx, g.ni) : new Uint16Array(buf, g.idx, g.ni), parts: g.parts }; }
-  const cache = new Map();
-  function geometry(k, parts) { const key = k + parts.join(); let g = cache.get(key); if (g) return g; const S = GEO[k], n = parts.reduce((s, p) => s + S.parts[p][1], 0), I = new S.idx.constructor(n); let o = 0; for (const p of parts) { const [a, c] = S.parts[p]; I.set(S.idx.subarray(a, a + c), o); o += c; }
-    g = new THREE.BufferGeometry(); for (const a in S.at) g.setAttribute(a, S.at[a]); g.setIndex(new THREE.BufferAttribute(I, 1)); g.boundingSphere = SPHERE; cache.set(key, g); return g; }
-
-  // ---- shared light uniforms
-  const Z = () => new V3(), U = { uSunV: { value: new V3() }, uSunC: { value: new THREE.Color() }, uLP: { value: [Z(), Z(), Z(), Z()] }, uLC: { value: [Z(), Z(), Z(), Z()] }, uLR: { value: new Float32Array(4).fill(1) }, uFlash: { value: 0 }, uT: { value: 0 }, tHemN: { value: hemN }, tHemM: { value: hemM }, tLea: { value: leC }, tPage: { value: pageC } };
-  const api = { make, OPTIONS, defaultLook, lights: null, flash: 0, tune: { sun: 1, env: 1 } };
-  let stamp = -1; // once per rendered frame: sun into view space, spell lights
-  function perFrame(r, s, cam) { if (stamp === r.info.render.frame) return; stamp = r.info.render.frame; U.uSunV.value.copy(sunDir).transformDirection(cam.matrixWorldInverse); U.uSunC.value.copy(sunColor).multiplyScalar(api.tune.sun); U.uFlash.value = api.flash; U.uT.value = performance.now() / 1000;
-    for (let i = 0; i < 4; i++) { const l = api.lights && api.lights[i]; if (l) { U.uLP.value[i].copy(l.pos); U.uLC.value[i].set(l.color.r, l.color.g, l.color.b); U.uLR.value[i] = l.radius; } else U.uLC.value[i].set(0, 0, 0); } }
-
-  const vCommon = v => v.replace('#include <common>', '#include <common>\nattribute vec4 ids; varying vec3 vWP; varying float vAO; varying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vRest=position; vAO=ids.y/255.;').replace('#include <project_vertex>', '#include <project_vertex>\n vWP=(modelMatrix*vec4(transformed,1.)).xyz;');
+  const Z = () => new V3(), U = { uSunV: { value: sunDir }, uSunC: { value: new THREE.Color() }, uAmb: { value: new THREE.Color(.54, .62, .76) }, uLP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uLC: { value: [Z(), Z(), Z(), Z()] }, uFlash: { value: 0 } };
+  const api = { make, OPTIONS, defaultLook, lights: null, flash: 0, wind: null, tune: { sun: 1, amb: 1 }, _field: field };
+  let stamp = -1;
+  function perFrame(r) { if (stamp === r.info.render.frame) return; stamp = r.info.render.frame; U.uSunC.value.copy(sunColor).multiplyScalar(api.tune.sun); U.uAmb.value.setRGB(.54, .62, .76).multiplyScalar(api.tune.amb); U.uFlash.value = api.flash; for (let i = 0; i < 4; i++) { const l = api.lights && api.lights[i]; if (l) { U.uLP.value[i].set(l.pos.x, l.pos.y, l.pos.z, l.radius); U.uLC.value[i].set(l.color.r, l.color.g, l.color.b); } else U.uLC.value[i].set(0, 0, 0); } }
 
   function clothMat(own) {
-    const m = new THREE.MeshStandardMaterial({ name: 'avCloth', envMap, normalMap: woolN, roughness: 1 });
-    m.customProgramCacheKey = () => 'avCloth'; m.onBeforeCompile = s => { Object.assign(s.uniforms, U, own);
-      s.vertexShader = vCommon(s.vertexShader).replace('#include <common>', '#include <common>\nvarying float vId; uniform vec3 uSway; uniform vec4 uKick; uniform float uDroop; uniform float uT; uniform float uGust;')
-        .replace('#include <skinning_vertex>', `#include <skinning_vertex>
-          vId=ids.x; if(ids.z<128.){ float w=ids.z/127., w2=w*w; // skirt: trails behind, knees and feet push it out, hem ripples
-            transformed.xz+=uSway.xz*w2; float fr=smoothstep(.12,-.16,position.z);
-            vec2 kr=vec2(position.x-.10,position.x+.10); float R=exp(-kr.x*kr.x/.016),Lf=exp(-kr.y*kr.y/.016);
-            transformed.z+=w2*(min(uKick.x,0.)*R+min(uKick.y,0.)*Lf)*fr*1.15+w2*(max(uKick.x,0.)*R+max(uKick.y,0.)*Lf)*(1.-fr)*.9;
-            transformed.y+=w2*(uKick.z*R+uKick.w*Lf)*fr*.5;
-            float rp=sin(uT*2.3+position.x*9.+position.z*7.)*.012+sin(uT*3.9-position.x*14.+position.z*11.)*.006; transformed.xz+=normalize(position.xz+.001)*rp*w2*(1.+uGust*2.5);
-          } else { float w=(ids.z-128.)/127.; transformed.y-=w*uDroop; transformed.xz+=uSway.xz*w*.35; }`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vId; uniform vec3 uPal[11]; uniform sampler2D tHemN,tHemM,tLea,tPage;\n`)
-        .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + LIGHT_P)
-        .replace('#include <map_fragment>', `int id=int(vId+.5); vec2 tuv=vNormalMapUv; float gold=texture2D(tHemM,tuv).r; vec3 lea=texture2D(tLea,tuv*.9).rgb; vec3 pag=texture2D(tPage,tuv).rgb; vec3 col=uPal[id];
-          float rgh=.93,met=0.,nk=1.; if(id==1){ col=mix(uPal[0]*.34+.004,uPal[1],gold); rgh=mix(.9,.38,gold); met=gold*.9; } else if(id==3){ col=lea*uPal[3]*3.; rgh=.52; nk=.25; } else if(id==4){ rgh=.34; met=1.; nk=.1; } else if(id==7){ col=pag; rgh=.85; nk=0.; } else if(id==8){ rgh=.5; nk=0.; } else if(id==9){ rgh=.7; nk=1.5; } else if(id==10){ col*=.72+.28*sin(tuv.y*130.)*sin(tuv.y*57.+tuv.x*3.); nk=0.; } else if(id==5){ nk=.35; rgh=.6; }
-          diffuseColor.rgb=col;`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=rgh;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=met;')
-        .replace('#include <normal_fragment_maps>', `vec3 mapN=texture2D(normalMap,vNormalMapUv).xyz*2.-1.; vec3 hN=texture2D(tHemN,vNormalMapUv).xyz*2.-1.; if(id==1)mapN=hN; mapN.xy*=nk*1.1; normal=normalize(tbn*mapN);`)
-        .replace('#include <lights_fragment_begin>', '#include <lights_fragment_begin>\n' + SUN)
-        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-          float fz=pow(1.-clamp(dot(normal,geometryViewDir),0.,1.),3.)*(id==0||id==6?1.:0.); reflectedLight.indirectDiffuse*=vAO*(1.+fz*1.3); reflectedLight.indirectSpecular*=vAO; reflectedLight.directDiffuse*=1.+fz*.8;
-          vec3 wd=vec3(0.); wLights(normal,diffuseColor.rgb,id==8?.4:.1,wd); reflectedLight.directDiffuse+=wd;`); };
-    return m;
+    return new THREE.ShaderMaterial({ name: 'wizard', uniforms: Object.assign({}, U, own), vertexShader: `#include <common>
+      #include <skinning_pars_vertex>
+      ${FIELD} attribute vec4 ids,mot; flat varying int vI; varying vec3 vN,vW,vR; varying vec2 vC;
+      void main(){ vec3 rest=position*1e-4; vec3 objectNormal=normal; vI=int(ids.x+.5); vC=ids.yz/255.; vR=rest;
+        #include <skinbase_vertex>
+        #include <skinnormal_vertex>
+        vec3 transformed=rest;
+        #include <skinning_vertex>
+        transformed+=field(rest,mot); if(ids.w>.5) transformed=rest_(transformed,rest); vec4 w=modelMatrix*vec4(transformed,1.); vW=w.xyz; vN=normalize(mat3(modelMatrix)*objectNormal); gl_Position=projectionMatrix*viewMatrix*w; }`,
+      fragmentShader: `flat varying int vI; varying vec3 vN,vW,vR; varying vec2 vC; uniform vec3 uPal[13]; uniform vec3 uEye,uSunV,uSunC,uAmb; uniform vec4 uLP[4]; uniform vec3 uLC[4]; uniform float uFlash,uGlow,uPage;
+      float h3(vec3 p){ p=fract(p*.3183+vec3(.1,.2,.3)); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+      float vn(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }
+      vec3 sky(vec3 d){ float s=clamp(dot(d,uSunV),0.,1.); vec3 c=mix(vec3(.86,.80,.74),vec3(.30,.44,.70),smoothstep(.0,.65,d.y)); c+=uSunC*(pow(s,6.)*.16+pow(s,60.)*.9); return mix(vec3(.17,.20,.07),c,smoothstep(-.10,.06,d.y)); }
+      void main(){ vec3 N=normalize(vN),V=normalize(cameraPosition-vW); float ao=vC.x,cv=vC.y; vec3 c=uPal[vI]; bool cloth=vI==0||vI==2||vI==4||vI==12||vI==8; float nv=clamp(dot(N,V),0.,1.);
+        float gr=vI==4||vI==12?smoothstep(1.75,2.65,vR.y):smoothstep(.02,1.45,vR.y); // painted: deep at the hem and brim, lifted towards the light
+        float n1=vn(vR*9.),n2=vn(vR*vec3(60.,46.,60.)); 
+        if(cloth) c*=mix(vec3(.58,.56,.66),vec3(1.20,1.16,1.10),gr)*(.86+.22*n1+.10*(n2-.5));
+        if(vI==5) c*=mix(vec3(1.04),vec3(.72,.66,.72),smoothstep(1.55,1.0,vR.y))*(.94+.12*n1);
+        if(vI==11) c*=mix(.55,1.25,smoothstep(1.9,2.6,vR.y))*(.9+.2*n1);
+        float gv=vI==6?0.:smoothstep(.50,.22,cv),hi=vI==6?0.:smoothstep(.54,.86,cv); c*=1.-.45*gv; c+=(c*.55+.012)*hi*(vI==1?.4:.8);
+        vec3 col; float sl=dot(N,uSunV),sh=mix(ao,1.,.30); vec3 amb=uAmb*(.55+.45*N.y)+vec3(.15,.17,.05)*clamp(.3-N.y,0.,1.);
+        if(vI==1){ vec3 R=reflect(-V,N); float h=pow(clamp(dot(N,normalize(V+uSunV)),0.,1.),42.); vec3 f=c+(1.-c)*pow(1.-nv,5.); col=f*sky(normalize(R+N*.18))*mix(.25,1.05,ao)+c*(amb*.25*ao+uSunC*clamp(sl,0.,1.)*.20*sh)+f*uSunC*h*1.1*sh; }
+        else { vec3 wr=vec3(.34,.20,.15)*(cloth||vI==5?1.:.6); vec3 d=clamp((sl+wr)/(1.+wr),0.,1.); d*=d; col=c*(amb*ao+uSunC*d*sh*.66);
+          float fz=pow(1.-nv,3.); float back=pow(clamp(dot(-V,uSunV)*.5+.5,0.,1.),3.); col+=(c*.9+.03)*fz*ao*(uAmb*.55*(.5+.5*N.y)+uSunC*(.07+.42*back)*clamp(sl+.45,0.,1.)); // rim
+          if(cloth||vI==5) col+=c*vec3(1.1,.75,.45)*uSunC*pow(clamp(dot(V,-normalize(uSunV+N*.5)),0.,1.),3.)*.22*ao; // light through cloth
+          if(vI==3||vI==11||vI==7){ float h=pow(clamp(dot(N,normalize(V+uSunV)),0.,1.),vI==7?10.:24.); col+=uSunC*h*sh*(vI==7?.025:.07); } }
+        vec3 l=vec3(0.); for(int i=0;i<4;i++){ vec3 d=uLP[i].xyz-vW; float R=max(uLP[i].w,.01),q=dot(d,d)/(R*R); if(q<1.){ float a=(1.-q); l+=uLC[i]*a*a*clamp((dot(N,d/max(length(d),.01))+.25)/1.25,0.,1.); } } col+=c*(l*ao+uFlash*vec3(1.8,2.1,2.9)*ao*(.5+.5*N.y));
+        if(vI==6) col=c*(amb*ao*.3)+uEye*cv*cv*(.10+.90*uGlow)*1.1;
+        if(vI==10){ float f=pow(1.-nv,2.); col=uEye*(.55+1.9*uGlow+1.6*f)+uSunC*pow(clamp(dot(reflect(-V,N),uSunV),0.,1.),50.)*.8+c*.02; }
+        if(vI==9){ float ln=step(.35,fract(vR.y*58.))*step(abs(abs(vR.x+.90)-.095),.062+.018*h3(vec3(floor(vR.y*58.),vR.x>-.90?1.:0.,3.)))*step(abs(vR.y-1.38),.105)*step(-.455,vR.z); col=mix(col,col*.35,ln*.8)+(uEye*(.10+1.5*ln)+vec3(.10,.08,.05))*uPage; }
+        gl_FragColor=vec4(col,1.);
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
+}` });
   }
-  function skinMat(own) {
-    const m = new THREE.MeshStandardMaterial({ name: 'avSkin', envMap, map: skC, normalMap: skN, roughnessMap: skR, roughness: 1 });
-    m.customProgramCacheKey = () => 'avSkin'; m.onBeforeCompile = s => { Object.assign(s.uniforms, U, own);
-      s.vertexShader = vCommon(s.vertexShader).replace('#include <common>', '#include <common>\nvarying vec3 vMsk;' + MORPH_V).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + MORPH_N).replace('vRest=position;', `vRest=position; vMsk=vec3(ids.w/255.,ids.z/127.,ids.x); ${MORPH}`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMsk; uniform vec3 uTint,uHair; uniform vec4 uCover;\n').replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + LIGHT_P)
-        .replace('#include <map_fragment>', `#include <map_fragment>\n float eye=step(.5,vMsk.z); diffuseColor.rgb*=mix(uTint,vec3(1.),eye); float hm=clamp(max(vMsk.x*uCover.x,vMsk.y*uCover.y),0.,1.)*(1.-eye); diffuseColor.rgb=mix(diffuseColor.rgb,uHair*.75,hm);`)
-        .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
-          float shade=1.-uCover.z*smoothstep(1.575,1.665,vRest.y)*step(1.42,vRest.y)*.62; vec3 sc0=uSunC;\n` + SUN.replace('uSunC*PI', 'uSunC*PI*mix(shade,1.,.55)'))
-        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-          float ao=mix(vAO*shade,max(vAO*shade,.75),eye); reflectedLight.indirectDiffuse*=ao; reflectedLight.indirectSpecular*=mix(ao*ao,1.,eye);
-          vec3 Ng=normalize(vNormal); float d=dot(Ng,uSunV); vec3 wk=vec3(.42,.16,.09); vec3 wr=clamp((d+wk)/(1.+wk),0.,1.); wr=max(wr*wr-clamp(d,0.,1.)*clamp(d,0.,1.),0.);
-          reflectedLight.directDiffuse+=diffuseColor.rgb*uSunC*ao*wr*.55*(1.-eye); vec3 wd=vec3(0.); wLights(normal,diffuseColor.rgb,.35,wd); reflectedLight.directDiffuse+=wd;`); };
-    return m;
-  }
-  function hairMat(own) {
-    const m = new THREE.MeshStandardMaterial({ name: 'avHair', envMap, map: hairT, roughness: .58, side: THREE.DoubleSide, alphaTest: .38 }); m.alphaToCoverage = true;
-    m.customProgramCacheKey = () => 'avHair'; m.onBeforeCompile = s => { Object.assign(s.uniforms, U, own);
-      s.vertexShader = vCommon(s.vertexShader).replace('#include <common>', '#include <common>\nvarying float vTn; uniform float uT; uniform float uGust;' + MORPH_V).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + MORPH_N).replace('vRest=position;', `vRest=position; vTn=ids.w/255.; ${MORPH} float tp=1.-uv.y; transformed.xz+=vec2(sin(uT*2.1+position.x*40.+vTn*6.),cos(uT*1.7+vTn*9.))*.0035*tp*tp*(1.+uGust*2.);`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTn; uniform vec3 uHair; uniform vec4 uCover;\n').replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + LIGHT_P)
-        .replace('#include <map_fragment>', `if(uCover.w>.5&&vRest.y+.10*vRest.z>1.676)discard; vec4 hx=texture2D(map,vMapUv); float dxA=fwidth(vMapUv.y)*512.; diffuseColor.a=clamp(hx.a*(1.+.25*max(0.,log2(max(dxA,1.)))),0.,1.); float root=vMapUv.y; diffuseColor.rgb=uHair*(.26+.95*hx.r)*(.82+.36*vTn)*mix(1.12,.62,root*root);`)
-        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal=normalize(vNormal);')
-        .replace('#include <lights_fragment_begin>', '#include <lights_fragment_begin>\n float shade=1.-uCover.z*smoothstep(1.575,1.665,vRest.y)*.55;\n' + SUN.replace('uSunC*PI', 'uSunC*PI*shade'))
-        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-          float ao=vAO*shade; reflectedLight.indirectDiffuse*=ao; reflectedLight.indirectSpecular*=ao*.6;
-          vec3 T=normalize(dFdx(-vViewPosition)*dFdy(vMapUv.x)-dFdy(-vViewPosition)*dFdx(vMapUv.x)+1e-9); vec3 Hh=normalize(uSunV+geometryViewDir); float th=dot(T,Hh+normal*(hx.r-.5)*.35); float sp=pow(sqrt(max(0.,1.-th*th)),60.);
-          reflectedLight.directSpecular+=uSunC*(uHair*.5+.02)*sp*.30*ao*clamp(dot(normal,uSunV)*.6+.5,0.,1.); reflectedLight.directDiffuse+=diffuseColor.rgb*uSunC*pow(clamp(dot(geometryViewDir,-uSunV),0.,1.),4.)*.25*ao;
-          vec3 wd=vec3(0.); wLights(normal,diffuseColor.rgb,.4,wd); reflectedLight.directDiffuse+=wd;`); };
-    return m;
-  }
-  // soft contact shadow
-  const blobG = new THREE.PlaneGeometry(1.7, 1.7).rotateX(-Math.PI / 2), blobM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, vertexShader: 'varying vec2 v;void main(){v=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 v;void main(){float d=length(v);float a=smoothstep(1.,.1,d);gl_FragColor=vec4(0.,0.,0.,a*a*.62);}' });
+  // eyes and ground shadow: one program, blended as premultiplied light
+  const glowMat = (mode, own) => new THREE.ShaderMaterial({ name: 'wizardGlow', transparent: true, depthWrite: false, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: Object.assign({ uMode: { value: mode } }, own), defines: {},
+    vertexShader: 'varying vec2 v; void main(){ v=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    fragmentShader: `varying vec2 v; uniform float uMode; uniform vec3 uEye; uniform vec4 uLid; uniform vec4 uLook; uniform float uShape,uBright;
+      float eye(vec2 p,float s){ p.x*=s; vec2 q=p/vec2(.0335,.0500); float op=max(uLid.x,.03); q.y=(q.y-(1.-op)*.10)/op; float e=length(q)-1.;
+        if(uShape>2.5){ vec2 a=abs(q)*.86; e=(pow(a.x,.62)+pow(a.y,.62)-1.05)*.75; } else if(uShape>1.5) e=max(length(q*vec2(.86,1.05))-1.,dot(q,normalize(vec2(-.52,1.)))-.30); else if(uShape>.5) e=max(length(q*vec2(.84,1.))-1.,q.y-.10);
+        e=max(e,dot(q,normalize(vec2(-.55,1.)))-mix(1.2,.12,uLid.y)); e=max(e,-q.y-mix(1.2,.25,uLid.z)); return e; }
+      void main(){ if(uMode>.5){ float d=length(v*2.-1.),a=smoothstep(1.,.12,d); gl_FragColor=vec4(0.,0.,0.,a*a*.60); return; }
+        vec2 p=(v-.5)*vec2(.34,.24)-uLook.xy; float e=min(eye(p-vec2(.066,0.),1.),eye(p+vec2(.066,0.),-1.)); float aa=fwidth(e)+.02; float in_=smoothstep(aa,-aa,e), core=smoothstep(-.05,-.85,e), halo=exp(-max(e,0.)*2.1);
+        float ed=smoothstep(.5,.34,abs(v.x-.5))*smoothstep(.5,.34,abs(v.y-.5)); vec3 c=mix(uEye,mix(uEye,vec3(1.,.97,.90),.72),core); gl_FragColor=vec4((c*in_*(2.6+3.4*core)+uEye*halo*.34*ed)*uBright,0.);
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
+}` });
+  const blobG = new THREE.PlaneGeometry(1.9, 1.9).rotateX(-Math.PI / 2), eyeG = new THREE.PlaneGeometry(.34, .24, 8, 1), ep = eyeG.attributes.position; for (let i = 0; i < ep.count; i++) ep.setZ(i, ep.getX(i) ** 2 * -1.3); eyeG.rotateY(Math.PI); // faces -Z
+  const blobM = glowMat(1, { uEye: { value: new THREE.Color() }, uLid: { value: new THREE.Vector4() }, uLook: { value: new THREE.Vector4() }, uShape: { value: 0 }, uBright: { value: 1 } });
 
   // ---- rest data
-  const BI = {}; meta.bones.forEach((b, i) => BI[b.n] = i); const H = meta.bones.map(b => new V3().fromArray(b.h)), flex = {}; for (const k in meta.flex) flex[k] = [new V3().fromArray(meta.flex[k][0]), new V3().fromArray(meta.flex[k][1])];
-  const mat3q = a => { const m = new THREE.Matrix4().set(a[0][0], a[1][0], a[2][0], 0, a[0][1], a[1][1], a[2][1], 0, a[0][2], a[1][2], a[2][2], 0, 0, 0, 0, 1); return new Q4().setFromRotationMatrix(m); };
-  const restInv = { R: mat3q(meta.handR).invert(), L: mat3q(meta.handL).invert() }, arr = a => new V3().fromArray(a);
-  const P = PN.map(n => { const a = ARM[n]; return { p: arr(a.p), q: frame(arr(a.f), arr(a.u), new Q4()), e: arr(a.e), g: a.g.flat() }; }), P0 = P[0]; for (const r of P) { r.dp = r.p.clone().sub(P0.p); r.de = r.e.clone().sub(P0.e); r.dr = logQ(P0.q.clone().invert().multiply(r.q), new V3()); }
-  const limb = (s, e, w) => { const a = H[BI[s]], b = H[BI[e]], c = H[BI[w]], u = b.clone().sub(a), f = c.clone().sub(b), n = new V3().crossVectors(u, f).normalize(); return { s: a, e: b, w: c, lu: u.length(), lf: f.length(), qu: frame(u, n, new Q4()).invert(), qf: frame(f, n, new Q4()).invert() }; };
-  const LR = limb('upR', 'foR', 'haR'), LL = limb('upL', 'foL', 'haL');
-  const BOOK = { p: new V3(-.100, 1.215, -.335), q: frame(new V3(.10, -.80, -.62).normalize(), new V3(.05, .62, -.80), new Q4()) }; // book space: y up the page, z out of it
-  const HOLDQ = frame(new V3(-.04, 1, .02), new V3(.06, .02, -1), new Q4()), HOLDP = new V3(.046, -.193, -.0535);
+  const BI = {}; meta.bones.forEach((b, i) => BI[b.n] = i); const H = meta.bones.map(b => new V3().fromArray(b.h)), flex = {}; for (const k in meta.flex) { const a = new V3().fromArray(meta.flex[k][0]), b = new V3().fromArray(meta.flex[k][1]); flex[k + 'R'] = [a, b]; flex[k + 'L'] = [new V3(a.x, -a.y, -a.z), new V3(b.x, -b.y, -b.z)]; }
+  const mat3q = a => { const m = new THREE.Matrix4().set(a[0][0], a[1][0], a[2][0], 0, a[0][1], a[1][1], a[2][1], 0, a[0][2], a[1][2], a[2][2], 0, 0, 0, 0, 1); return new Q4().setFromRotationMatrix(m); }, restInv = { R: mat3q(meta.handR).invert(), L: mat3q(meta.handL).invert() }, arr = a => new V3().fromArray(a), PALM = new V3(0, -.07, -.09).applyQuaternion(mat3q(meta.handR));
+  const P = PN.map(k => { const a = ARM[k]; return { p: arr(a.p), q: frame(arr(a.f), arr(a.u), new Q4()), e: arr(a.e), g: a.g.flat() }; }), P0 = P[0]; for (const r of P) { r.dp = r.p.clone().sub(P0.p); r.de = r.e.clone().sub(P0.e); r.dr = logQ(P0.q.clone().invert().multiply(r.q), new V3()); }
+  const limb = (s, e, w) => { const a = H[BI[s]], b = H[BI[e]], c = H[BI[w]], u = b.clone().sub(a), f = c.clone().sub(b), n = new V3().crossVectors(u, f).normalize(); return { s: a, ou: u, of: f, lu: u.length(), lf: f.length(), qu: frame(u, n, new Q4()).invert(), qf: frame(f, n, new Q4()).invert() }; }, LR = limb('upR', 'foR', 'haR'), LL = limb('upL', 'foL', 'haL');
+  const LQ = frame(new V3(-.30, .25, -.90), new V3(-.25, -.92, -.22), new Q4()), LQ2 = frame(new V3(-.15, .55, -.82), new V3(-.2, -.78, -.55), new Q4()), WIND = new THREE.Vector2(1, .45).normalize(), _w3 = new V3(), _wd = new V3();
+  const gustAt = (x, z, t) => { const p = (x * WIND.x + z * WIND.y - t * 8.5) / 13, q = (x * -WIND.y + z * WIND.x) / 21; const a = Math.sin(p + 1.7 * Math.sin(q)) * .5 + Math.sin(p * 2.3 + q * 2 + 1.1) * .3 + Math.sin(p * .41 - q + 2) * .35; return .22 + .78 * smooth(-.35, .75, a); };
 
   function make(look) {
     const group = new THREE.Group(), bones = meta.bones.map(b => { const o = new THREE.Bone(); o.name = b.n; return o; }); meta.bones.forEach((b, i) => { if (b.p >= 0) { bones[b.p].add(bones[i]); bones[i].position.copy(H[i]).sub(H[b.p]); } else { group.add(bones[i]); bones[i].position.copy(H[i]); } });
-    const B = {}; meta.bones.forEach((b, i) => B[b.n] = bones[i]); const sk = new THREE.Skeleton(bones, H.map(h => new THREE.Matrix4().makeTranslation(-h.x, -h.y, -h.z)));
-    const own = { uPal: { value: Array.from({ length: 11 }, () => new THREE.Color()) }, uSway: { value: new V3() }, uKick: { value: new THREE.Vector4() }, uDroop: { value: .035 }, uGust: { value: 0 }, uFace: { value: new THREE.Vector2() }, uTint: { value: new THREE.Color(1, 1, 1) }, uHair: { value: new THREE.Color() }, uCover: { value: new THREE.Vector4() } };
-    const cm = clothMat(own), sm = skinMat(own), hm = hairMat(own), lod = new THREE.LOD(), near = new THREE.Group(); const mk = (g, m) => { const o = new THREE.SkinnedMesh(g, m); o.bind(sk, new THREE.Matrix4()); o.boundingSphere = SPHERE; o.onBeforeRender = perFrame; return o; };
-    const e0 = geometry('cloth', ['base']), mc = mk(e0, cm), ms = mk(geometry('skin', ['head', 'eyer', 'eyel', 'handR', 'handL']), sm), mh = mk(geometry('hair', ['brow']), hm), mf = mk(geometry('cloth', ['lod_base']), cm); near.add(mc, ms, mh); lod.addLevel(near, 0); lod.addLevel(mf, 18, .08); group.add(lod);
-    const blob = new THREE.Mesh(blobG, blobM); blob.position.y = .03; blob.renderOrder = -1; group.add(blob);
+    const B = {}; meta.bones.forEach((b, i) => B[b.n] = bones[i]); const sk = new THREE.Skeleton(bones, H.map(h => new THREE.Matrix4().makeTranslation(-h.x, -h.y, -h.z))), rest = meta.bones.map((b, i) => bones[i].position.clone());
+    const own = { uPal: { value: Array.from({ length: 13 }, () => new THREE.Color()) }, uEye: { value: new THREE.Color() }, uSway: { value: Z() }, uSwing: { value: Z() }, uKick: { value: new THREE.Vector4() }, uWind: { value: new THREE.Vector4(1, 0, .4, 0) }, uT: { value: 0 }, uLiftK: { value: 0 }, uDroop: { value: .02 }, uGlow: { value: 0 }, uPage: { value: .2 }, uArm: { value: [0, 1, 2, 3, 4, 5].map(Z) }, uTor: { value: [Z(), Z()] } }, eo = { uEye: own.uEye, uLid: { value: new THREE.Vector4(1, 0, 0, 0) }, uLook: { value: new THREE.Vector4() }, uShape: { value: 0 }, uBright: { value: 1 } };
+    const cm = clothMat(own), em = glowMat(0, eo), lod = new THREE.LOD(), mk = o => { const m = new THREE.SkinnedMesh(o, cm); m.bind(sk, new THREE.Matrix4()); m.boundingSphere = SPHERE; m.onBeforeRender = perFrame; return m; }, near = mk(geometry(['base'])), far = mk(geometry(['lod_base'])); lod.addLevel(near, 0); lod.addLevel(far, 18, .08); group.add(lod);
+    const eyes = new THREE.Mesh(eyeG, em); eyes.position.set(0, 1.672, -.178).sub(H[BI.head]); eyes.renderOrder = 3; B.head.add(eyes); const blob = new THREE.Mesh(blobG, blobM); blob.position.y = .03; blob.renderOrder = -1; group.add(blob);
+    let hatI = 0; const k_ = new THREE.Color(), lum = c => c.r * .3 + c.g * .6 + c.b * .1;
+    function setLook(l) { l = Object.assign(defaultLook(1), l); const I = (k, m) => clamp(l[k] | 0, 0, m), hat = I('hat', 4), hood = (hatI = hat) === 2 || hat === 4, bd = I('beard', 3), parts = ['base', 'cloak' + I('cloak', 2), 'hat' + hat]; if (!hood) parts.push('neck'); if (bd < 3) parts.push('beard' + bd); near.geometry = geometry(parts); far.geometry = geometry(parts.map(p => 'lod_' + p));
+      const C = own.uPal.value, r = C[0].set(l.robe), h = C[4].set(l.hatColor); C[1].set(l.trim); C[2].copy(h).lerp(r, .22).multiplyScalar(1.12); C[3].setRGB(.155, .070, .032); C[5].set(l.beardColor).multiplyScalar(.86); C[6].copy(h).multiplyScalar(.10); C[7].copy(r).lerp(k_.setRGB(.30, .16, .08), .55).multiplyScalar(.85); C[8].setRGB(.62, .52, .36); C[9].setRGB(.72, .60, .40); C[10].set(l.eyeColor); C[11].setRGB(.46, .36, .24); C[12].copy(r).lerp(k_.set(l.trim), .14).multiplyScalar(1.05);
+      const e = own.uEye.value.set(l.eyeColor); e.multiplyScalar(1 / Math.max(.35, lum(e) * .55 + .45)); eo.uShape.value = I('eyes', 3); return l; }
 
-    function setLook(l) { l = Object.assign(defaultLook(1), l); const hat = clamp(l.hat | 0, 0, 3), bd = clamp(l.beard | 0, 0, 2), hr = clamp(l.hair | 0, 0, 2), fc = clamp(l.face | 0, 0, 2), hood = hat === 2;
-      const hp = hat === 3 ? ['cowl'] : hood ? ['hat2'] : ['hat' + hat, 'cowl']; mc.geometry = geometry('cloth', ['base', ...hp]); const hx = ['brow']; if (bd < 2) hx.push('beard' + bd); if (hr < 2 && !hood) hx.push('hair' + hr); mh.geometry = geometry('hair', hx); mf.geometry = geometry('cloth', ['lod_base', 'lod_skin', ...hp.map(p => 'lod_' + p), ...hx.slice(1).map(p => 'lod_' + p)]);
-      own.uFace.value.set(fc === 1 ? 1 : 0, fc === 2 ? 1 : 0); own.uCover.value.set(bd === 0 ? .95 : bd === 1 ? .9 : .10, hr === 2 ? .10 : 1, hat === 0 ? .8 : hat === 1 ? 1 : hood ? .75 : 0, hat < 2 ? 1 : 0);
-      const C = own.uPal.value, c = C[0].set(l.robe); C[1].set(l.trim); C[2].setRGB(.48, .37, .24); C[3].setRGB(.36, .40, .42); C[4].setRGB(.78, .50, .20); C[5].copy(c).multiplyScalar(.45).lerp(_col.setRGB(.10, .03, .03), .35); const lum = (c.r + c.g + c.b) / 3; C[6].copy(c).lerp(_col.setRGB(lum, lum, lum), .35).multiplyScalar(.50); C[10].setRGB(.62, .50, .34);
-      const sk0 = C[8].set(l.skin), r = sk0.r / SK0.r, g = sk0.g / SK0.g, b = sk0.b / SK0.b, m = (r + g + b) / 3; own.uTint.value.setRGB(m + (r - m) * .7, m + (g - m) * .7, m + (b - m) * .7); own.uHair.value.set(l.hairColor); C[9].copy(own.uHair.value).multiplyScalar(.8); return l; }
+    // ---- motion state
+    const arms = new Spring(PN.length, 9, .8), fings = [0, 1, 2, 3].map(() => new Spring(PN.length, 9, .8)), body = new Spring(6, 9, .7), hop = new Spring(1, 15, .45), sway = new Spring(2, 6.5, .34), swing = new Spring(2, 7.5, .22), chain = [0, 1, 2].map(i => new Spring(2, 9 - i * 1.6, .26)), bd = [0, 1].map(i => new Spring(2, 8 - i * 1.5, .30)), tail = [0, 1].map(i => new Spring(2, 7.5 - i, .28)), walk = new Spring(1, 7, 1), lidS = new Spring(3, 16, .6), lift = new Spring(1, 8, .35), bookS = new Spring(3, 5, .45), glow = new Spring(1, 7, 1);
+    let t = Math.random() * 60, ph = Math.random() * 6, act = null, actT = 9, yaw = null, pvx = 0, pvz = 0, blink = 2, air = false, lookX = 0, lookY = 0, lookT = 0, castGlow = 0; const seed = t, T = { root: new Q4(), chest: new Q4() }, chestP = new V3(), fg = new Float64Array(12);
 
-    // ---- motion
-    const arms = new Spring(PN.length, 9, .8), fings = [0, 1, 2, 3, 4].map(() => new Spring(PN.length, 9, .8)), body = new Spring(6, 9, .8), sway = new Spring(3, 7, .38), lag = new Spring(2, 8, .45), walk = new Spring(1, 7, 1), soft = new Spring(3, 12, .5);
-    let t = Math.random() * 50, ph = Math.random() * 6, act = null, actT = 9, yaw = null, pvx = 0, pvz = 0; const seed = t, fing = new Float64Array(20), T = { chest: new Q4(), root: new Q4() }, chestP = new V3();
-
-    function solve(L, W, hint, bu, bf, bh, qh, qChest) { // two-bone arm in model space; chest moved rigidly by (qChest, chestP)
-      _a.copy(L.s).sub(H[BI.chest]).applyQuaternion(qChest).add(chestP); _b.copy(W).sub(_a); let d = _b.length(); const mx = (L.lu + L.lf) * .985; if (d > mx) { _b.multiplyScalar(mx / d); d = mx; W.copy(_a).add(_b); } if (d < .12) d = .12;
-      const ca = clamp((L.lu * L.lu + d * d - L.lf * L.lf) / (2 * L.lu * d), -1, 1), h = L.lu * Math.sqrt(1 - ca * ca); _b.normalize(); _c.copy(hint).sub(_a); _c.addScaledVector(_b, -_c.dot(_b)).normalize(); _d.copy(_a).addScaledVector(_b, L.lu * ca).addScaledVector(_c, h); // elbow
-      _c.copy(_d).sub(_a); _b.copy(W).sub(_d); _a.crossVectors(_c, _b).normalize(); // bend axis
-      frame(_c, _a, _q1).multiply(L.qu); frame(_b, _a, _q2).multiply(L.qf); _q.copy(qChest).invert(); bu.quaternion.copy(_q).multiply(_q1); _q1.invert(); bf.quaternion.copy(_q1).multiply(_q2); _q2.invert(); bh.quaternion.copy(_q2).multiply(qh); }
+    function solve(L, W, E, bu, bf, bh, qh) { // shoulder, elbow and wrist are all given; the segments turn and stretch to reach them
+      _a.copy(L.s).sub(H[BI.chest]).applyQuaternion(T.chest).add(chestP); _c.copy(E).sub(_a); _b.copy(W).sub(E); const k = clamp(_c.length() / L.lu, .8, 1.45), m = clamp(_b.length() / L.lf, .8, 1.5); _d.crossVectors(_c, _b); if (_d.lengthSq() < 1e-6) _d.set(0, 0, 1); _d.normalize();
+      frame(_c, _d, _q1).multiply(L.qu); frame(_b, _d, _q2).multiply(L.qf); _q.copy(T.chest).invert(); bu.quaternion.copy(_q).multiply(_q1); _q1.invert(); bf.quaternion.copy(_q1).multiply(_q2); _q2.invert(); bh.quaternion.copy(_q2).multiply(qh); bf.position.copy(L.ou).multiplyScalar(k); bh.position.copy(L.of).multiplyScalar(m); const A = own.uArm.value, o = L === LR ? 0 : 3, rs = B.root, sc = (v, s) => v.copy(s).sub(rs.position).applyQuaternion(_q3.copy(rs.quaternion).invert()).multiply(rs.scale).applyQuaternion(rs.quaternion).add(rs.position); sc(A[o], _a); sc(A[o + 1], E); sc(A[o + 2], _d.copy(E).addScaledVector(_b, 1.05)); }
+    const _q3 = new Q4(), toModel = v => v.sub(H[BI.chest]).applyQuaternion(T.chest).add(chestP);
 
     function update(dt, s) {
-      dt = clamp(dt, 0, .1); t += dt; actT += dt; const sp = s.speed || 0, on = s.listening ? 1 : 0, talk = s.talk || 0; if (yaw === null) yaw = s.yaw || 0; let dy = (s.yaw || 0) - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); yaw = s.yaw || 0; group.rotation.y = yaw; const turn = dt > 0 ? clamp(dy / dt, -6, 6) : 0;
-      walk.t[0] = s.onGround === false ? .15 : clamp(sp / 4.5, 0, 1.5); walk.step(dt); const wk = walk.x[0], vx = s.vx || 0, vz = s.vz || 0, fw = sp > .2 ? clamp(vz / sp, -1, 1) : 1; ph += dt * (sp > .15 ? 2.2 + sp * 1.25 : 0);
-      const br = Math.sin(t * 1.5 + seed), sl = Math.sin(t * .6 + seed), st = Math.sin(ph), ct = Math.cos(ph), stride = .24 * Math.min(wk, 1.15);
-      // body springs: lean with velocity and acceleration
-      const ax = dt > 0 ? (vx - pvx) / dt : 0, az = dt > 0 ? (vz - pvz) / dt : 0; pvx += (vx - pvx) * Math.min(1, dt * 10); pvz += (vz - pvz) * Math.min(1, dt * 10);
-      const castK = act ? Math.exp(-Math.max(0, actT - .18) * 4) * smooth(.08, .2, actT) : 0, wind = act && actT < .16 ? 1 : 0;
-      body.t[0] = -vz * .020 - clamp(az, -20, 20) * .003 - castK * .16 + wind * .10; body.t[1] = -vx * .016 - clamp(ax, -20, 20) * .002; body.t[2] = turn * .03 + castK * .30 - wind * .32 + on * -.06; body.t[3] = on * .03 + talk * .03; body.t[4] = s.onGround === false ? .05 : 0; body.step(dt);
-      const lean = body.x[0], roll = body.x[1], twist = body.x[2];
-      // root and legs
-      const bob = -Math.abs(ct) * .030 * wk + .012 * wk, R = B.root; R.position.set(st * .012 * wk, H[BI.root].y + bob + body.x[4], H[BI.root].z); rotv(lean * .35, st * .07 * wk, roll * .35 - ct * .020 * wk, R.quaternion); rotv(lean * .35 + br * .006, twist * .4 - st * .05 * wk, roll * .35 + ct * .02 * wk, B.spine.quaternion); rotv(lean * .30 + br * .012 + body.x[3], twist * .6 - st * .07 * wk + sl * .015, roll * .3 + ct * .015 * wk, B.chest.quaternion);
-      T.root.copy(R.quaternion); T.chest.copy(R.quaternion).multiply(B.spine.quaternion); chestP.copy(H[BI.chest]).sub(H[BI.spine]).applyQuaternion(T.chest); _a.copy(H[BI.spine]).sub(H[BI.root]).applyQuaternion(T.root); chestP.add(_a).add(R.position); T.chest.multiply(B.chest.quaternion);
-      const pitch = clamp(s.pitch || 0, -1.1, 1.0), hx = -lean * .7 + Math.sin(t * .9 + seed) * .012 + talk * .05 * Math.sin(t * 7.3), hy = -twist * .7 - turn * .02 + sl * .03; rotv(pitch * .35 + hx * .4, hy * .4, 0, B.neck.quaternion); rotv(pitch * .55 + hx * .6, hy * .6, -roll * .5 + Math.sin(t * .47) * .012, B.head.quaternion); rotv(-clamp(talk * 1.5, 0, 1) * (.07 + .06 * Math.sin(t * 21)) - .005, 0, 0, B.jaw.quaternion);
-      for (let i = 0; i < 2; i++) { const a = ph + i * Math.PI, f = i ? B.ftL : B.ftR, h = H[i ? BI.ftL : BI.ftR], z = -Math.sin(a) * stride, l = Math.max(0, Math.cos(a)) * .11 * Math.min(wk, 1); _a.set(h.x + Math.sign(h.x) * .0 + Math.sin(a) * stride * clamp(vx / Math.max(sp, .3), -1, 1) * -.8, h.y + l, h.z + z * fw).sub(R.position); _q.copy(R.quaternion).invert(); f.position.copy(_a).applyQuaternion(_q); rotv(-Math.sin(a) * .35 * fw * wk - l * 2, h.x > 0 ? -.12 : .12, 0, f.quaternion); if (i) { own.uKick.value.y = z * fw * 1.0; own.uKick.value.w = l; } else { own.uKick.value.x = z * fw * 1.0; own.uKick.value.z = l; } }
+      dt = clamp(dt, 0, .1); t += dt; actT += dt; const idt = dt > 0 ? 1 / dt : 0, sp = s.speed || 0, on = s.listening ? 1 : 0, talk = clamp(s.talk || 0, 0, 1), gnd = s.onGround !== false; if (yaw === null) yaw = s.yaw || 0; let dy = (s.yaw || 0) - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); yaw = s.yaw || 0; group.rotation.y = yaw; const turn = clamp(dy * idt, -7, 7);
+      // wind, the same gusts that cross the grass, turned into the wizard's own space
+      const w = api.wind, gx = w ? w.x : WIND.x, gz = w ? w.z : WIND.y, gl = Math.hypot(gx, gz) || 1, gu = w && w.gust !== undefined ? .22 + .78 * clamp(w.gust, 0, 1) : gustAt(group.position.x, group.position.z, t - seed + performance.now() * 0), cy = Math.cos(yaw), sy = Math.sin(yaw), wx = (gx * cy - gz * sy) / gl, wz = (gx * sy + gz * cy) / gl; own.uWind.value.set(wx, wz, gu, 0); own.uT.value = t;
+      walk.t[0] = gnd ? clamp(sp / 4.5, 0, 1.5) : .1; walk.step(dt); const wk = walk.x[0], wc = Math.min(wk, 1.15), vx = s.vx || 0, vz = s.vz || 0, fw = sp > .2 ? clamp(vz / sp, -1, 1) : 1; ph += dt * (sp > .15 ? 2.4 + sp * 1.15 : 0); const st = Math.sin(ph), ct = Math.cos(ph), br = Math.sin(t * 1.7 + seed), sl = Math.sin(t * .63 + seed), ax = clamp((vx - pvx) * idt, -25, 25), az = clamp((vz - pvz) * idt, -25, 25); pvx += (vx - pvx) * Math.min(1, dt * 10); pvz += (vz - pvz) * Math.min(1, dt * 10);
+      const wind = act && actT < (act === 'fire' ? .17 : .22) ? 1 : 0, cK = act ? Math.exp(-Math.max(0, actT - .22) * 3.6) * smooth(.14, .26, actT) : 0, up = act === 'lightning' ? 1 : 0;
+      // hop-waddle: springy squash on each landing
+      if (air && gnd) hop.v[0] -= 2.6; air = !gnd; hop.t[0] = br * .010 + (gnd ? 0 : .05) + wind * (up ? .05 : -.05) - cK * .05 + talk * .012 * Math.sin(t * 17); hop.step(dt); const hh = Math.abs(st), sq = clamp(1 + hop.x[0] + (hh - .55) * .085 * wc, .84, 1.16), R = B.root; R.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
+      body.t[0] = -vz * .022 - az * .003 - cK * (up ? .20 : .15) + wind * (up ? .10 : .13) - on * .055; body.t[1] = -vx * .018 - ax * .002 + wind * up * .14; body.t[2] = turn * .035 + cK * .26 * (1 - up * .5) - wind * .30 * (1 - up) + on * .06; body.t[3] = on * -.03; body.step(dt); const lean = clamp(body.x[0], -.24, .16), roll = clamp(body.x[1], -.14, .16), tw = clamp(body.x[2], -.32, .32);
+      R.position.set(st * .030 * wc, H[BI.root].y + hh * .075 * wc, 0); rotv(lean * .30, st * .05 * wc, roll * .35 + ct * .085 * wc, R.quaternion); rotv(lean * .40 + br * .006, tw * .4, roll * .35 - ct * .045 * wc, B.spine.quaternion); rotv(lean * .30 + br * .010 + body.x[3], tw * .6 - st * .05 * wc + sl * .012, roll * .30 - ct * .030 * wc, B.chest.quaternion);
+      T.root.copy(R.quaternion); T.chest.copy(T.root).multiply(B.spine.quaternion); _a.copy(H[BI.spine]).sub(H[BI.root]).applyQuaternion(T.root); chestP.copy(H[BI.chest]).sub(H[BI.spine]).applyQuaternion(T.chest).add(_a).add(R.position); T.chest.multiply(B.chest.quaternion); // (scale is applied by the root bone afterwards)
+      // head: little curious looks when nothing happens
+      if ((lookT -= dt) < 0) { lookT = 1.6 + Math.random() * 3.5; const q = Math.random() < .35; lookX = q ? 0 : (Math.random() - .5) * .48; lookY = q ? 0 : (Math.random() - .5) * .16; } const calm = (1 - on) * (1 - Math.min(1, wk * 1.5)) * (act ? 0 : 1); body.t[4] = lookX * calm; body.t[5] = lookY * calm; const pitch = clamp(s.pitch || 0, -1.2, 1.2), hp = clamp(pitch * .42 - lean * .6 + body.x[5] + talk * .035 * Math.sin(t * 8.3) + wind * up * .05, -.14, .24), hy = clamp(body.x[4] - tw * .6, -.20, .20), hr = clamp(-roll * .45 + ct * .05 * wc + on * .05 - (act && up ? .10 * smooth(.5, .15, actT) : 0) + sl * .012, -.16, .16); rotv(hp, hy, hr, B.head.quaternion);
+      // feet
+      const stride = .20 * wc; for (let i = 0; i < 2; i++) { const a = ph + i * Math.PI, f = i ? B.ftL : B.ftR, h = H[i ? BI.ftL : BI.ftR], z = -Math.sin(a) * stride, l = Math.max(0, Math.cos(a)) * .09 * Math.min(wk, 1); _a.set(h.x, h.y + l, h.z + z * fw).sub(R.position); _q.copy(R.quaternion).invert(); f.position.copy(_a).applyQuaternion(_q); rotv(-Math.sin(a) * .3 * fw * wc, 0, 0, f.quaternion); if (i) own.uKick.value.y = z * fw * .9; else own.uKick.value.x = z * fw * .9; }
       // right arm
-      let want = on, w = 8.5, z = .76; if (act) { let k = null; for (const e of TL[act]) if (actT < e[0]) { k = e; break; } if (!k || (!k[1] && actT > 1.8)) act = null; else { if (k[1]) want = PN.indexOf(k[1]); w = k[2]; z = k[3]; } }
-      for (let i = 0; i < PN.length; i++) arms.t[i] = i === want ? 1 : 0; arms.w = w; arms.z = z; arms.step(dt); for (let f = 0; f < 5; f++) { const F = fings[f]; F.t.set(arms.t); F.w = w * [1.1, 1.02, .94, .86, .78][f]; F.z = Math.min(1, z + .04); F.step(dt); }
-      const W = _pw.copy(P0.p), E = _pe.copy(P0.e); _pr.set(0, 0, 0); for (let i = 1; i < PN.length; i++) { const k = arms.x[i]; W.addScaledVector(P[i].dp, k); E.addScaledVector(P[i].de, k); _pr.addScaledVector(P[i].dr, k); } const rest = clamp(1 - arms.x[1] - arms.x[2] - arms.x[3] - arms.x[4] - arms.x[5], 0, 1);
-      W.z += st * .13 * wk * rest * fw; W.y += Math.abs(st) * .03 * wk * rest + br * .004 + on * Math.sin(t * 2.1) * .006; W.x += sl * .006; _pr.x += st * .25 * wk * rest * fw + br * .02; _pr.y += Math.sin(t * .8) * .04;
-      _qh.copy(P0.q).multiply(expQ(_pr, _q)); _qh.premultiply(T.chest).multiply(restInv.R); W.sub(H[BI.chest]).applyQuaternion(T.chest).add(chestP); E.sub(H[BI.chest]).applyQuaternion(T.chest).add(chestP); solve(LR, W, E, B.upR, B.foR, B.haR, _qh, T.chest);
-      for (let a = 1; a <= 5; a++) { for (let k = 0; k < 4; k++) { const i = (a - 1) * 4 + k; let g = P0.g[i]; for (let n = 1; n < PN.length; n++) g += (P[n].g[i] - P0.g[i]) * fings[a - 1].x[n]; fing[i] = g + (k ? Math.sin(t * (1.1 + a * .13) + a * 2.1 + k * .6) * 2 * (1 + on) : 0); }
-        for (let k = 1; k < 4; k++) { const n = FN[a * 4 + k], f = flex[n]; _q.setFromAxisAngle(f[0], -fing[(a - 1) * 4 + k] * DEG); if (k === 1) { _q1.setFromAxisAngle(f[1], fing[(a - 1) * 4] * DEG); _q.premultiply(_q1); } B[n].quaternion.copy(_q); } }
-      // left arm follows the book
-      _q2.copy(BOOK.q); _qb.copy(T.chest).multiply(_q2); rotv(br * .015 - castK * .12 + st * .02 * wk, sl * .02, ct * .03 * wk, _q); _qb.multiply(_q); W.copy(BOOK.p); W.y += br * .004 - on * .02 + ct * .008 * wk - castK * .03; W.sub(H[BI.chest]).applyQuaternion(T.chest).add(chestP); _a.copy(HOLDP).applyQuaternion(_qb); W.add(_a); _qh.copy(_qb).multiply(HOLDQ).multiply(restInv.L); E.set(-.55, 1.0, .05).sub(H[BI.chest]).applyQuaternion(T.chest).add(chestP); solve(LL, W, E, B.upL, B.foL, B.haL, _qh, T.chest);
-      // cloth, hat tip, beard and hair trail behind
-      const gust = smooth(.3, 1, .5 + .5 * Math.sin(t * .47) * Math.sin(t * .31 + 1.3)); own.uGust.value = gust; sway.t[0] = clamp(-vx * .030 - ax * .002 + turn * .0, -.16, .16) + .02 * gust; sway.t[2] = clamp(vz * .026 + az * .002, -.16, .16); sway.t[1] = 0; sway.step(dt); own.uSway.value.set(sway.x[0] - lean * 0, 0, sway.x[2]);
-      soft.t[0] = clamp(vz * .05 + az * .004, -.5, .5) + gust * .05 * Math.sin(t * 2.2); soft.t[1] = clamp(-vx * .05 - ax * .004 + turn * -.05, -.5, .5) + gust * .06 * Math.sin(t * 1.7); soft.t[2] = bob * 2; soft.step(dt); rotv(soft.x[0] * .5 + soft.x[2] * 1.5, 0, soft.x[1] * .5, B.hat.quaternion); rotv(-clamp(soft.x[0], -.1, .5) * .8 - pitch * .55 * smooth(0, -1, pitch) + .0, 0, soft.x[1] * .7, B.beard.quaternion); rotv(-soft.x[0] * .6 - Math.max(0, pitch) * .5, 0, soft.x[1] * .6, B.hair.quaternion);
-      own.uDroop.value = .030 + .025 * (arms.x[1] + arms.x[3] + arms.x[4]);
+      let want = on, aw = 8, azt = .68; if (act) { let k = null; for (const e of TL[act]) if (actT < e[0]) { k = e; break; } if (!k || (!k[1] && actT > 1.9)) act = null; else { if (k[1]) want = PN.indexOf(k[1]); aw = k[2]; azt = k[3]; } } for (let i = 0; i < PN.length; i++) arms.t[i] = i === want ? 1 : 0; arms.w = aw; arms.z = azt; arms.step(dt); for (let f = 0; f < 4; f++) { const F = fings[f]; F.t.set(arms.t); F.w = aw * [1.05, .95, .85, 1.1][f]; F.z = azt; F.step(dt); }
+      const W = _pw.copy(P0.p), E = _pe.copy(P0.e); _pr.set(0, 0, 0); for (let i = 1; i < PN.length; i++) { const k = clamp(arms.x[i], -.08, 1.05); W.addScaledVector(P[i].dp, k); E.addScaledVector(P[i].de, k); _pr.addScaledVector(P[i].dr, k); } const idle = clamp(arms.x[0], 0, 1);
+      W.z -= (.5 + .5 * st) * .13 * wc * idle; W.x += hh * .03 * wc * idle; W.y += hh * .05 * wc * idle + br * .008 + arms.x[1] * (Math.sin(t * 2.3) * .012 + talk * .03); _pr.x += st * .2 * wc * idle * fw + br * .03; _pr.z += Math.sin(t * 1.9) * .05 * arms.x[1]; _qh.copy(P0.q).multiply(expQ(_pr, _q)).premultiply(T.chest).multiply(restInv.R); solve(LR, toModel(W), toModel(E), B.upR, B.foR, B.haR, _qh);
+      for (let f = 0; f < 4; f++) { for (let k = 0; k < 3; k++) { let q = P0.g[f * 3 + k]; for (let n = 1; n < PN.length; n++) q += (P[n].g[f * 3 + k] - P0.g[f * 3 + k]) * clamp(fings[f].x[n], -.1, 1.1); fg[f * 3 + k] = q + (k ? Math.sin(t * (1.3 + f * .2) + f * 1.9 + k) * 3 * (1 + on) : 0); } bend('R', f, fg[f * 3], fg[f * 3 + 1], fg[f * 3 + 2]); }
+      { const V = own.uTor.value, rs = B.root, sc = v => v.sub(rs.position).applyQuaternion(_q3.copy(rs.quaternion).invert()).multiply(rs.scale).applyQuaternion(rs.quaternion).add(rs.position); V[0].set(0, .90, 0); toModel(V[0]); sc(V[0]); V[1].set(0, 1.28, 0); toModel(V[1]); sc(V[1]); }
+      // left hand conducts the floating book
+      const lf = lis(on * .8 + cK); W.set(-.610 - lf * .01, .945 + lf * .05 + Math.sin(t * 1.3) * .016 + hh * .03 * wc, -.270 - lf * .03); E.set(-.455, 1.075, -.040); _qh.copy(LQ).slerp(LQ2, clamp(lf, 0, 1)); rotv(Math.sin(t * 1.3 + .8) * .08, 0, Math.sin(t * .9) * .06, _q); _qh.multiply(_q).premultiply(T.chest).multiply(restInv.L); solve(LL, toModel(W), toModel(E), B.upL, B.foL, B.haL, _qh); for (let f = 0; f < 4; f++) bend('L', f, [8, 0, -10, 8][f], 4 + 6 * Math.sin(t * 1.6 + f * .7) - lf * 10, 10 - lf * 6);
+      bookS.t[0] = clamp(-vx * .020 - ax * .006 + turn * .018, -.10, .10); bookS.t[1] = Math.sin(t * 1.25) * .028 - cK * .04; bookS.t[2] = clamp(vz * .020 + az * .006, -.06, .14); bookS.step(dt); B.book.position.copy(rest[BI.book]); B.book.position.x += Math.min(.05, bookS.x[0]); B.book.position.y += bookS.x[1] + .03; B.book.position.z += bookS.x[2]; _q1.setFromAxisAngle(_y.set(0, 1, 0), .82 + Math.sin(t * .7) * .06 + bookS.v[0] * .12); _q2.setFromAxisAngle(_x.set(1, 0, 0), -.52 + Math.sin(t * 1.1) * .05 + cK * .2); B.book.quaternion.copy(_q1).multiply(_q2); rotv(0, 0, Math.sin(t * .9 + 1) * .05, _q); B.book.quaternion.multiply(_q);
+      // trailing things: every chain leans with the wind, lags behind speed, turns and hops
+      const gs = gu * (.75 + .25 * Math.sin(t * 2.7)), dz = vz * .030 + az * .004, dx = -vx * .030 - ax * .004, vy = hop.v[0]; // dz>0: pushed backwards
+      for (let i = 0; i < 3; i++) { const c = chain[i], k = [.045, .11, .22][i]; c.t[0] = (wz * gs * .9 + dz * 1.6) * k * 1.3 + Math.sin(t * 2.1 - i * .9) * .012 * (1 + i) * (.5 + gu) - vy * .03 * (i + 1) - hp * .25 * i * .5; c.t[1] = -(wx * gs * .9 + dx * 1.6 - turn * .10) * k * 1.3 + Math.sin(t * 1.6 - i * 1.1 + 2) * .014 * (1 + i) * (.5 + gu); c.step(dt); const m = [.10, .24, .48][i]; rotv(clamp(c.x[0], -m, m), 0, clamp(c.x[1], -m, m), B['hat' + (i + 1)].quaternion); }
+      for (let i = 0; i < 2; i++) { const b = bd[i]; b.t[0] = Math.max(0, -wz * gs * .10 - dz * .9 + .01) + Math.sin(t * 1.9 - i) * .012 + (i ? 0 : talk * .07 * (.6 + .4 * Math.sin(t * 15))) + vy * .02; b.t[1] = (wx * gs * .10 + dx * .8 - turn * .05) * (1 + i * .5) + Math.sin(t * 1.4 - i * .8) * .015; b.step(dt); rotv(clamp(b.x[0], i ? -.03 : -.015, .30) - (i ? 0 : Math.min(hp, 0) * 1.7 + Math.max(hp, 0) * .70), 0, clamp(b.x[1], -.045, .045) - (i ? 0 : hr * .7), i ? B.beard2.quaternion : B.beard1.quaternion); }
+      for (let i = 0; i < 2; i++) { const b = tail[i]; b.t[0] = -(Math.max(0, wz) * gs * .30 + Math.max(0, dz) * 1.2) - Math.sin(t * 2. - i) * .035 * (.5 + gu) - vy * .05 + Math.max(0, hp) * .3; b.t[1] = (wx * gs * .30 + dx - turn * .10) + Math.sin(t * 1.5 - i) * .04; b.step(dt); rotv(clamp(b.x[0], -.45, .05), clamp(b.x[1], -.35, .35), 0, i ? B.tail2.quaternion : B.tail1.quaternion); }
+      sway.t[0] = clamp(dx * 1.1, -.15, .15); sway.t[1] = clamp(dz * 1.0, -.15, .15); sway.step(dt); own.uSway.value.set(clamp(sway.x[0], -.2, .2), 0, clamp(sway.x[1], -.2, .2)); swing.t[0] = clamp(dx * .8 - turn * .01, -.09, .09); swing.t[1] = clamp(dz * .8, -.09, .09); swing.step(dt); own.uSwing.value.set(clamp(swing.x[0], -.11, .11), 0, clamp(swing.x[1], -.11, .11)); lift.t[0] = .05 * Math.max(0, wk - .6) + (gnd ? 0 : .07) + cK * .05 + .07 * clamp(arms.x[4] + arms.x[2], 0, 1); lift.v[0] += Math.max(0, -vy) * dt * .25; lift.step(dt); own.uLiftK.value = clamp(lift.x[0], 0, .14); own.uDroop.value = .018 + clamp(vy, -1, 1) * .006;
+      // eyes
+      if ((blink -= dt) < -.14) blink = Math.random() < .2 ? .12 : 1.8 + Math.random() * 3.2; const bl = blink < 0 ? Math.abs(blink + .07) / .07 : 1; lidS.t[0] = 1 + on * .22 + (act && actT < .25 ? .1 : 0) - cK * .25 + talk * .10 * Math.sin(t * 13); lidS.t[1] = act ? .85 : 0; lidS.t[2] = act ? .55 : talk * .35; lidS.step(dt); eo.uLid.value.set(Math.max(.04, lidS.x[0] * clamp(bl, .05, 1)), clamp(lidS.x[1], 0, 1), clamp(lidS.x[2], 0, 1), 0); eo.uLook.value.set(-clamp(hy * .05 + tw * .03, -.016, .016) * 1, clamp((pitch - hp) * .030, -.024, .024), 0, 0);
+      glow.t[0] = on * (.45 + .75 * talk) + .10 + .05 * Math.sin(t * 1.9); glow.step(dt); castGlow *= Math.exp(-dt * 2.4); own.uGlow.value = glow.x[0] + castGlow; own.uPage.value = .16 + .8 * glow.x[0] + castGlow * 1.2; eo.uBright.value = .85 + .5 * glow.x[0] + castGlow * .8;
     }
-    const FN = []; for (let a = 1; a <= 5; a++) for (let k = 1; k < 4; k++) FN[a * 4 + k] = `f${a}${k}`;
+    const lis = x => clamp(x, 0, 1); function bend(sd, f, sp, a, b) { let n = FN[f * 2] + sd, x = flex[n]; _q.setFromAxisAngle(x[0], -a * DEG); _q1.setFromAxisAngle(x[1], sp * DEG * (sd === 'R' ? 1 : 1)); B[n].quaternion.copy(_q1).multiply(_q); n = FN[f * 2 + 1] + sd; B[n].quaternion.setFromAxisAngle(flex[n][0], -b * DEG); }
     setLook(look); update(1 / 60, {});
-    return { group, setLook, update, bones: B, cast(kind) { act = kind === 'lightning' ? 'lightning' : 'fire'; actT = 0; },
-      palm(out) { B.haR.updateWorldMatrix(true, false); return out.copy(PALM).applyMatrix4(B.haR.matrixWorld); }, head(out) { B.head.updateWorldMatrix(true, false); return out.set(0, .06, -.04).applyMatrix4(B.head.matrixWorld); },
-      dispose() { cm.dispose(); sm.dispose(); hm.dispose(); sk.dispose(); } };
+    return { group, setLook, update, bones: B, own, sk, cast(kind) { act = kind === 'lightning' ? 'lightning' : 'fire'; actT = 0; castGlow = 1.3; },
+      palm(out) { B.haR.updateWorldMatrix(true, false); return out.copy(PALM).applyMatrix4(B.haR.matrixWorld); }, head(out) { B.head.updateWorldMatrix(true, false); return out.set(0, .17, -.15).applyMatrix4(B.head.matrixWorld); }, top() { const m = B[TOPB[hatI]]; m.updateWorldMatrix(true, false); return _w3.copy(TOPP[hatI]).applyMatrix4(m.matrixWorld).y; }, dispose() { cm.dispose(); em.dispose(); sk.dispose(); } };
   }
-  const SK0 = new THREE.Color().setRGB(194 / 255, 140 / 255, 110 / 255, THREE.SRGBColorSpace), _col = new THREE.Color(), _pw = new V3(), _pe = new V3(), _pr = new V3(), _qh = new Q4(), _qb = new Q4(), PALM = new V3(-.004, -.045, -.085).applyQuaternion(mat3q(meta.handR));
+  const TOPB = ['hat2', 'hat1', 'head', 'hat2', 'head'], TOPP = [[.14, 2.76, .25], [.29, 2.52, .46], [.39, 2.49, -.03], [.22, 2.912, .11], [.37, 2.70, -.07]].map((p, i) => new V3().fromArray(p).sub(H[BI[TOPB[i]]]));
+  const FN = []; for (let f = 0; f < 4; f++) for (let j = 0; j < 2; j++) FN.push(`g${f}${j}`); const _pw = new V3(), _pe = new V3(), _pr = new V3(), _qh = new Q4();
+  // posed vertices on the CPU, for the intersection test
+  api._posed = a => { a.group.position.set(0, 0, 0); a.group.rotation.set(0, 0, 0); a.group.updateMatrixWorld(true); const M = a.sk.bones.map((b, i) => new THREE.Matrix4().multiplyMatrices(b.matrixWorld, a.sk.boneInverses[i])), P = AT.position.array, mo = AT.mot.array, si = AT.skinIndex.array, sw = AT.skinWeight.array, o = new Float32Array(n * 3), f = [0, 0, 0], p = new V3(), q = new V3(); for (let i = 0; i < n; i++) { const x = P[i * 4] * 1e-4, y = P[i * 4 + 1] * 1e-4, z = P[i * 4 + 2] * 1e-4; q.set(0, 0, 0); for (let k = 0; k < 4; k++) { const w = sw[i * 4 + k] / 255; if (w) q.addScaledVector(p.set(x, y, z).applyMatrix4(M[si[i * 4 + k]]), w); } field(x, y, z, mo[i * 4] / 255, mo[i * 4 + 1] / 255, mo[i * 4 + 2] / 255, mo[i * 4 + 3] / 255, a.own, f); f[0] += q.x; f[1] += q.y; f[2] += q.z; if (AT.ids.array[i * 4 + 3]) restOn(f, y, a.own); o[i * 3] = f[0]; o[i * 3 + 1] = f[1]; o[i * 3 + 2] = f[2]; } return o; };
   return api;
 }

@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import { COMMON } from './world_glsl.js';
 
 // One draw call per band. A blade is addressed by gl_InstanceID: tile = id / perTile, blade = id % perTile.
-const MAXT = 200;
+const MAXT = 200, MAXT_M = 96;
 export const BANDS = [
   //  r0   r1  tile  n(per side)  segs   w(base half width)
   { r0: 0, r1: 10, tile: 2.5, n: 45, seg: 4, fin: 0, fout: 3.2 },
@@ -10,6 +9,13 @@ export const BANDS = [
   { r0: 20.5, r1: 84, tile: 10, n: 40, seg: 1, fin: 8, fout: 24 },
   { r0: 61, r1: 320, tile: 30, n: 38, seg: 1, fin: 24, fout: 70 },
 ];
+// phones: nothing past 48 m is a blade, the painted ground takes over; wider blades in looser clumps
+export const BANDS_M = [
+  { r0: 0, r1: 5.5, tile: 2, n: 23, seg: 3, fin: 0, fout: 2 },
+  { r0: 4, r1: 16, tile: 3.5, n: 21, seg: 2, fin: 2, fout: 5 },
+  { r0: 11.5, r1: 50, tile: 9, n: 20, seg: 1, fin: 5, fout: 18 },
+];
+export const QUALITY_M = [{ n: .8, r: .86 }, { n: .9, r: .94 }, { n: 1, r: 1 }, { n: 1.12, r: 1.06 }];
 export const QUALITY = [
   { n: .58, r: .7 }, { n: .78, r: .85 }, { n: 1, r: 1 }, { n: 1.22, r: 1.15 },
 ];
@@ -36,11 +42,11 @@ vec3 shadeGrass(vec3 alb,vec3 N,vec3 wp,float t,float ao,float thin,float sh){
   return c;
 }`;
 
-const VERT = (b) => /* glsl */`
-${COMMON}
+const VERT = (b, C, mt) => /* glsl */`
+${C}
 #define SEG ${b.seg}
 #define BAND ${b.i}
-uniform vec4 uTiles[${MAXT}]; uniform vec4 uBand; uniform vec4 uFade; uniform vec3 uCamR; uniform mat4 uVP;
+uniform vec4 uTiles[${mt}]; uniform vec4 uBand; uniform vec4 uFade; uniform vec3 uCamR; uniform mat4 uVP;
 centroid out vec3 vC; centroid out vec2 vS;
 ${MOTION}
 uvec3 pcg(uvec3 v){ v=v*1664525u+1013904223u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; v^=v>>16u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; return v; }
@@ -59,9 +65,17 @@ void main(){
 #endif
   vec2 dc=p-uCam.xz; float d=length(dc);
   float vis=(uFade.y>0.?smoothstep(uFade.x,uFade.x+uFade.y,d+(h.z-.5)*uFade.y*.6):1.)*(1.-smoothstep(uFade.z-uFade.w,uFade.z,d+(g.x-.5)*uFade.w*.5));
+  vC=vec3(0.); vS=vec2(0.);
   if(vis<=.02){ gl_Position=vec4(0.,0.,2.,1.); return; }
   vec4 te=terrain(p); vec3 root=vec3(p.x,te.x,p.y); vec3 Ng=normalize(vec3(-te.y,1.,-te.z));
-  vec4 N1=textureLod(uNoise,p/74.,0.), N2=textureLod(uNoise,p/19.,0.);
+#if BAND<2
+  const float l1=0., l2=0.;
+#elif BAND==2
+  const float l1=1., l2=3.;
+#else
+  const float l1=2., l2=4.5;
+#endif
+  vec4 N1=textureLod(uNoise,p/74.,l1), N2=textureLod(uNoise,p/19.,l2);
   float sh=cloudShade(p);
   Move m=moveAt(p,h.z,BAND<2);
   float tall=mix(.34,.80,smoothstep(.3,.7,N1.b))*mix(.72,1.18,ch.z)*mix(.70,1.16,g.y);
@@ -115,16 +129,26 @@ void main(){
   vec3 V=normalize(uCam-pos), H=normalize(V+uSunDir); float sp=pow(max(dot(nb,H),0.),22.)*(1.-charred); c+=uSunCol*sh*sp*.09*t*(1.-dens*.7);
   // embers
   float em=m.heat*smoothstep(.15,1.,t)*smoothstep(h.x*.7,h.x*.7+.35,m.heat+.12); float ep=smoothstep(.30,.75,textureLod(uNoise,p/2.3+uTime*.03,0.).a*.8+.1+(g.y-.5)*1.0); c+=mix(vec3(2.2,.26,.012),vec3(11.,2.9,.24),ep*ep*m.heat)*em*(.25+ep)*(.65+.35*sin(uTime*(7.+h.y*9.)+h.x*50.));
-  vC=applyFog(c,pos); vS=vec2(sd,t);
+#if BAND>=2
+  // far blades give up their own colour for the field's: only their outline is left, so nothing can sparkle
+#ifdef LITE
+  float fd=smoothstep(12.,36.,d);
+#else
+  float fd=smoothstep(38.,92.,d);
+#endif
+  if(fd>0.){ vec3 cc=canopyLit(canopy(textureLod(uNoise,p/74.,2.),textureLod(uNoise,p/19.,4.5),textureLod(uNoise,p/330.,0.).r,smoothstep(160.,520.,d),.5,m.gust)*mix(.80+.40*t,1.,smoothstep(50.,140.,d)),Ng,(root-uCam)/max(length(root-uCam),.01),sh);
+    cc=mix(cc,c,smoothstep(.05,.3,m.burn+m.heat)); c=mix(c,cc+spellLight(pos,Ng)*alb*2.,fd); }
+#endif
+  vC=applyFog(c,pos); vS=vec2(sd,smoothstep(.0018,.0070,w/max(d,.3)));   // the rib only shows on blades a few pixels wide
   gl_Position=uVP*vec4(pos,1.);
 }`;
 const FRAG = (b) => `precision highp float; centroid in vec3 vC; centroid in vec2 vS; layout(location=0) out vec4 o;
-void main(){ ${b.seg > 1 ? 'float r=abs(vS.x); o=vec4(vC*(.86+.30*r*r),1.);' : 'o=vec4(vC,1.);'} }`;
+void main(){ ${b.seg > 1 ? 'float r=abs(vS.x); o=vec4(vC*mix(.97,.86+.30*r*r,vS.y),1.);' : 'o=vec4(vC,1.);'} }`;
 
 // ---- flowers -------------------------------------------------------------
-const FLOWER_V = /* glsl */`
-${COMMON}
-uniform vec4 uTiles[${MAXT}]; uniform vec4 uBand; uniform vec4 uFade; uniform mat4 uVP; in vec3 position; in float part; centroid out vec3 vC;
+const FLOWER_V = (C, mt) => /* glsl */`
+${C}
+uniform vec4 uTiles[${mt}]; uniform vec4 uBand; uniform vec4 uFade; uniform mat4 uVP; in vec3 position; in float part; centroid out vec3 vC;
 ${MOTION}
 uvec3 pcg(uvec3 v){ v=v*1664525u+1013904223u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; v^=v>>16u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; return v; }
 vec3 rnd(uvec3 v){ return vec3(pcg(v)>>8u)/16777216.; }
@@ -138,6 +162,7 @@ void main(){
   float keep=step(h.z,smoothstep(.50,.72,N2.g)*.95+.03), far=1.-smoothstep(uFade.z-uFade.w,uFade.z,d);
   Move m=moveAt(p,h.z,true);
   keep*=step(m.burn,.25);
+  vC=vec3(0.);
   if(keep*far<=.02){ gl_Position=vec4(0.,0.,2.,1.); return; }
   vec4 te=terrain(p); float tall=mix(.34,.80,smoothstep(.3,.7,N1.b))*mix(.82,1.14,g.y)*mix(1.,.3,m.tramp);
   vec2 lean=m.lean+(g.xz-.5)*.5; float la=length(lean); vec2 ld=lean/max(la,1e-3); float a=clamp(la,.05,1.9);
@@ -167,31 +192,32 @@ function flowerGeometry() {
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('part', new THREE.Float32BufferAttribute(K, 1)); g.setIndex(I); return g;
 }
 
-export function createGrass({ scene, shared, height, quality }) {
+export function createGrass({ scene, shared, height, quality, C, mobile }) {
+  const MT = mobile ? MAXT_M : MAXT, bands = mobile ? BANDS_M : BANDS, QS = mobile ? QUALITY_M : QUALITY;
   const frustum = new THREE.Frustum(), sphere = new THREE.Sphere(), vp = new THREE.Matrix4(), camR = new THREE.Vector3();
   const list = [], stats = { blades: 0, verts: 0, draws: 0, tiles: [] };
-  const order = new Float32Array(MAXT);
+  const order = new Float32Array(MT);
   const mk = (b, i, flower) => {
-    const tiles = new Float32Array(MAXT * 4);
+    const tiles = new Float32Array(MT * 4);
     let geo;
     if (flower) geo = flowerGeometry();
     else { geo = new THREE.InstancedBufferGeometry(); const I = []; for (let s = 0; s < b.seg; s++) { const a = s * 2; I.push(a, a + 1, a + 2); if (s < b.seg - 1) I.push(a + 2, a + 1, a + 3); } geo.setIndex(I); }
     geo.instanceCount = 0;
-    const mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, side: THREE.DoubleSide, vertexShader: flower ? FLOWER_V : VERT({ ...b, i }), fragmentShader: flower ? 'precision highp float; centroid in vec3 vC; layout(location=0) out vec4 o; void main(){o=vec4(vC,1.);}' : FRAG(b),
+    const mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, side: THREE.DoubleSide, vertexShader: flower ? FLOWER_V(C, MT) : VERT({ ...b, i }, C, MT), fragmentShader: flower ? 'precision highp float; centroid in vec3 vC; layout(location=0) out vec4 o; void main(){o=vec4(vC,1.);}' : FRAG(b),
       uniforms: { ...shared, uTiles: { value: tiles }, uBand: { value: new THREE.Vector4() }, uFade: { value: new THREE.Vector4() }, uCamR: { value: camR }, uVP: { value: vp } } });
     const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = flower ? 0 : i + 1; m.matrixAutoUpdate = false; scene.add(m);
     list.push({ b, geo, mat, tiles, flower, n: 0, r0: 0, r1: 0, vpb: flower ? 33 : b.seg * 2 + 1 });
   };
-  BANDS.forEach((b, i) => mk(b, i, false));
-  mk({ r0: 0, r1: 42, tile: 8, n: 12, fin: 0, fout: 16 }, 0, true);
+  bands.forEach((b, i) => mk(b, i, false));
+  mk(mobile ? { r0: 0, r1: 24, tile: 7, n: 9, fin: 0, fout: 9 } : { r0: 0, r1: 42, tile: 8, n: 12, fin: 0, fout: 16 }, 0, true);
 
   function setQuality(q) {
-    const Q = QUALITY[q];
+    const Q = QS[q];
     for (const L of list) {
       const b = L.b, i = list.indexOf(L); L.n = Math.round(b.n * (L.flower ? 1 : Q.n)); const k = L.flower ? 1 : Q.r;
       L.r0 = b.r0 * k; L.r1 = b.r1 * k; const pitch = b.tile / L.n;
       // widths compensate for density so coverage stays the same
-      const base = [1.0, 1.55, 2.7, 6.0][i] || 1, minW = [0, .00052, .00066, .00082][i] || 0;
+      const base = (mobile ? [1.45, 2.5, 6.8] : [1.0, 1.55, 2.7, 6.0])[i] || 1, minW = (mobile ? [0, .0009, .0012] : [0, .00052, .00066, .00082])[i] || 0;
       L.mat.uniforms.uBand.value.set(L.n, b.tile, base / (L.flower ? 1 : Q.n), minW);
       L.mat.uniforms.uFade.value.set(b.r0 * k, b.fin * k, b.r1 * k, b.fout * k);
       L.tile = b.tile; L.pitch = pitch;
@@ -210,8 +236,8 @@ export function createGrass({ scene, shared, height, quality }) {
         const x = i * s, z = j * s, mx = x + s / 2, mz = z + s / 2, dx = mx - cx, dz = mz - cz, d = Math.sqrt(dx * dx + dz * dz);
         if (d - diag > r1 || d + diag < L.r0 || Math.abs(mx) > 505 || Math.abs(mz) > 505) continue;
         sphere.center.set(mx, height(mx, mz) + .4, mz); sphere.radius = diag + .8 + s * .04; if (!frustum.intersectsSphere(sphere)) continue;
-        if (c >= MAXT && d >= order[c - 1]) continue;
-        let k = c < MAXT ? c++ : c - 1; // insertion, nearest first
+        if (c >= MT && d >= order[c - 1]) continue;
+        let k = c < MT ? c++ : c - 1; // insertion, nearest first
         while (k > 0 && order[k - 1] > d) { order[k] = order[k - 1]; T.copyWithin(k * 4, k * 4 - 4, k * 4); k--; }
         order[k] = d; T[k * 4] = x; T[k * 4 + 1] = z;
       }

@@ -8,7 +8,7 @@ export function createMenu({ store, net, avatars, look, actions }) {
   m.note = t => { $('note').textContent = t; $('fnote').textContent = t; };
   m.ready = () => { $('go').hidden = true; $('homeb').hidden = false; };
   const on = (id, f) => $(id).addEventListener('click', f); for (const b of menu.querySelectorAll('[data-back]')) b.addEventListener('click', () => { m.note(''); m.go(base); });
-  on('bFind', () => m.go('find')); on('bLook', () => m.go('look')); on('bLook2', () => m.go('look')); on('bOpts', () => m.go('opts')); on('bOpts2', () => m.go('opts')); on('bSolo', actions.solo); on('bResume', actions.resume); on('bLeave', actions.leave);
+  on('bFind', () => m.go('find')); on('bLook', () => m.go('look')); on('bLook2', () => m.go('look')); on('bOpts', () => m.go('opts')); on('bOpts2', () => m.go('opts')); on('bSolo', actions.solo); on('bTest', actions.playtest); on('bResume', actions.resume); on('bLeave', actions.leave);
   on('bQuick', () => m.searching ? actions.cancelQuick() : actions.quick()); m.search = s => { m.searching = s; $('bQuick').textContent = s ? 'Stop looking' : 'Quick join'; if (s) m.note('Looking for a lobby…'); };
   on('bCreate', () => actions.create($('lname').value, $('lpriv').checked)); on('bCode', () => actions.join($('jcode').value)); $('jcode').addEventListener('keydown', e => { if (e.key === 'Enter') actions.join($('jcode').value); }); $('lname').addEventListener('keydown', e => { if (e.key === 'Enter') $('bCreate').click(); });
   // live list: rows are reused so nothing flickers under the mouse
@@ -23,7 +23,10 @@ export function createMenu({ store, net, avatars, look, actions }) {
   // ---- Tab
   for (const s of SPELL_INFO) { const d = el('div', 'spell'); d.append(el('h3', '', s.name), el('p', '', s.text)); $('spells').append(d); }
   m.setTab = on => { m.tab = on; $('tab').classList.toggle('on', on); if (on) m.people(); };
-  m.people = () => { const w = $('who'); w.textContent = ''; const r = el('div', 'who'); r.append(el('span', '', `${net.profile.name || 'Wizard'} (you)`)); w.append(r); for (const p of net.peers.values()) { if (!p.open) continue; const r = el('div', 'who'), b = el('button', 'sm', p.muted ? 'Unmute' : 'Mute'); b.onclick = () => { p.muted = !p.muted; b.textContent = p.muted ? 'Unmute' : 'Mute'; }; r.append(el('span', '', p.name), b); w.append(r); } $('code2').textContent = net.lobby ? `${net.lobby.name}. Friends can join with the code ${net.lobby.id}.` : 'You are playing alone.'; };
+  m.people = () => { const w = $('who'); w.textContent = ''; const r = el('div', 'who'); r.append(el('span', '', `${net.profile.name || 'Wizard'} (you)`)); w.append(r);
+    for (const p of net.peers.values()) { if (!p.open) continue; const r = el('div', 'who'), v = el('input'), n = el('span', 'vol'); v.type = 'range'; v.min = 0; v.max = 3; v.step = .05; v.value = p.muted ? 0 : p.vol; v.setAttribute('aria-label', `How loud ${p.name} is`); const show = () => { n.textContent = p.muted ? 'Off' : Math.round(p.vol * 100) + '%'; }; v.oninput = () => { p.vol = +v.value; p.muted = p.vol === 0; show(); }; show(); r.append(el('span', '', p.name), v, n); w.append(r); }
+    $('code2').textContent = net.lobby ? `${net.lobby.name}. Friends can join with the code ${net.lobby.id}.` : 'You are playing alone.'; };
+  m.mic = on => { for (const id of ['bMic', 'bMic2']) { const b = $(id); b.textContent = on ? 'On' : 'Off'; b.setAttribute('aria-pressed', on); } }; for (const id of ['bMic', 'bMic2']) on(id, () => actions.mic($(id).getAttribute('aria-pressed') !== 'true'));
   m.pause = () => { const L = net.lobby; $('ptitle').textContent = L ? L.name : 'Paused'; $('pcode').textContent = L ? `Lobby code ${L.id}, ${net.peers.size + 1} of ${L.max} here` : ''; m.go('pause'); };
   return m;
 }

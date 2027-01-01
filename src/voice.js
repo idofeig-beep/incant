@@ -18,29 +18,39 @@ export function createVoice({ spells, onSpell, onProgress }) {
     v.mic = 'asking';
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      // desktop browsers can hand over the untouched microphone as well; iPhones would mute the first one, so they skip this
+      let raw = null; if (!/iP(hone|ad|od)|Macintosh.*Mobile/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform))) try { raw = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } }); } catch { }
       await ctx.audioWorklet.addModule(new URL('./mic-worklet.js', import.meta.url));
-      const src = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, 'mic', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
-      src.connect(node); rate = ctx.sampleRate; worker.postMessage({ type: 'rate', rate });
+      const src = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, 'mic', { numberOfInputs: 2, numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
+      src.connect(node, 0, 0); if (raw) ctx.createMediaStreamSource(raw).connect(node, 0, 1); rate = ctx.sampleRate; worker.postMessage({ type: 'rate', rate });
       node.port.onmessage = ({ data: pcm }) => {
-        let s = 0; for (let i = 0; i < pcm.length; i += 4) s += pcm[i] * pcm[i];
-        const l = Math.min(1, Math.sqrt(s / (pcm.length / 4)) * 9); v.level += (l - v.level) * (l > v.level ? .7 : .25);
+        let s = 0; const n = pcm.length / 2; for (let i = 0; i < n; i += 4) s += pcm[i] * pcm[i];
+        const l = Math.min(1, Math.sqrt(s / (n / 4)) * 9); v.level += (l - v.level) * (l > v.level ? .7 : .25);
         if (v.listening || tail > 0) { worker.postMessage({ type: 'audio', pcm, press: v.press }, [pcm.buffer]); if (!v.listening && --tail === 0) worker.postMessage({ type: 'stop' }); }
-        else { pre.push(pcm); if (pre.length > 7) pre.shift(); }
+        else { pre.push(pcm); if (pre.length > 9) pre.shift(); }
       };
-      v.track = stream.getAudioTracks()[0]; v.onTrack?.(v.track); v.setMuted = m => { v.track.enabled = !m; };
+      // what other players hear: your voice with the room, keyboard and fan taken out (RNNoise), and nothing at all between sentences (gate)
+      v.track = await cleanTrack(ctx, src).catch(e => (console.warn('noise filter', e), stream.getAudioTracks()[0])); v.track.enabled = !v.muted; v.onTrack?.(v.track);
       stream.getAudioTracks()[0].onended = () => { v.mic = 'lost'; };
       v.mic = 'on';
     } catch (e) { v.mic = e.name === 'NotAllowedError' ? 'denied' : 'missing'; v.error = e.message; }
   };
+  v.muted = false; v.setMuted = m => { v.muted = m; if (v.track) v.track.enabled = !m; };   // silences the chat only; spells still hear you
   v.listen = on => {
     if (on === v.listening) return;
     v.listening = on;
     if (on) {
-      v.press++; tail = 0; worker.postMessage({ type: 'start' });
+      v.press++; tail = 0; worker.postMessage({ type: 'start', press: v.press });
       // ~0.3 s from just before the click, so a word started a touch early still counts
       for (const pcm of pre.splice(0)) worker.postMessage({ type: 'audio', pcm, press: v.press }, [pcm.buffer]);
     } else tail = 22;   // keep hearing for ~0.9 s after release: people let go as they finish the word
   };
   v.heardThisPress = () => castFor === v.press;
   return v;
+}
+
+async function cleanTrack(ctx, src) {
+  const at = f => new URL('../vendor/noise/' + f, import.meta.url); const [wasmBinary] = await Promise.all([fetch(at('rnnoise.wasm')).then(r => r.arrayBuffer()), ctx.audioWorklet.addModule(at('rnnoise-worklet.js')), ctx.audioWorklet.addModule(at('gate-worklet.js'))]);
+  const id = '@sapphi-red/web-noise-suppressor/', rn = new AudioWorkletNode(ctx, id + 'rnnoise', { processorOptions: { maxChannels: 1, wasmBinary } }), gate = new AudioWorkletNode(ctx, id + 'noise-gate', { processorOptions: { openThreshold: -48, closeThreshold: -54, holdMs: 260, maxChannels: 1 } }), low = ctx.createBiquadFilter(), out = ctx.createMediaStreamDestination();
+  low.type = 'highpass'; low.frequency.value = 85; out.channelCount = 1; src.connect(low).connect(rn).connect(gate).connect(out); return out.stream.getAudioTracks()[0];
 }
