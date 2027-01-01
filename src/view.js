@@ -136,7 +136,7 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
   const edgeM = new THREE.MeshStandardMaterial({ name: 'vmEdge', map: edgeT, roughness: .95, vertexColors: true, side: THREE.DoubleSide });
   const ribbonM = new THREE.MeshStandardMaterial({ name: 'vmRibbon', color: new THREE.Color(.16, .008, .012), roughness: .5, side: THREE.DoubleSide });
   const HUES = [[3.2, .62, .06], [.34, .70, 3.1], [.25, 1.25, 2.9], [3.1, .95, .10], [.30, .95, 2.8], [1.55, .62, .16], [1.7, .70, 3.0], [.10, 1.15, 2.1], [.30, 1.9, .16], [2.3, 1.05, .06], [2.1, .78, .04], [.6, 1.3, 2.9], [.22, 1.0, 1.25], [1.9, .55, 2.6]].map(a => new V3(...a)), zero = () => ({ value: new Float32Array(14) });
-  const glowU = { uInkO: { value: pageG }, uInkN: { value: pageG }, uDig: { value: digits }, uBO: { value: 0 }, uBN: { value: 0 }, uSelL: { value: 0 }, uSelR: { value: 0 }, uLeft: zero(), uFrac: zero(), uGl: zero(), uHue: { value: HUES }, uThA: { value: new V3() }, uThB: { value: new V3() }, uLift: { value: new THREE.Vector2() }, uText: { value: pageP }, uMid: { value: 0 } };
+  const glowU = { uInkO: { value: pageG }, uInkN: { value: pageG }, uDig: { value: digits }, uBO: { value: 0 }, uBN: { value: 0 }, uSelL: { value: 0 }, uSelR: { value: 0 }, uLeft: zero(), uFrac: zero(), uGl: zero(), uHue: { value: HUES }, uThA: { value: new V3() }, uThB: { value: new V3() }, uLift: { value: new THREE.Vector2() }, uText: { value: pageP }, uMid: { value: 0 }, uOne: { value: 0 }, uBack: { value: 0 } };
   const pageAO = `float capAO(vec3 p,vec3 a,vec3 b){vec3 ab=b-a;float h=clamp(dot(p-a,ab)/dot(ab,ab),0.,1.);return 1.-.62*(1.-smoothstep(.004,.030,length(p-a-ab*h)));}`;
   // ink, glow and the countdowns. A page shows its own spell large and seven small signs at the foot; the ring around a sign fills while the spell rests.
   const BOOK = `uniform sampler2D uInkO,uInkN,uDig; uniform float uBO,uBN,uLeft[14],uFrac[14],uGl[14]; uniform vec3 uHue[14];
@@ -202,9 +202,9 @@ export async function createView({ renderer, envMap, sunDir, sunColor, base = '.
     .replace('#include <beginnormal_vertex>', `float A=uA[int(aI)],B=uB[int(aI)]+.25*position.y; vec2 rq=vec2(pow(uv.x,1.5),(uv.y*2.-1.)*${PH}); vec3 r0=rif(rq.x,rq.y,A,B); vec3 dr=rif(rq.x+.01,rq.y,A,B)-r0; vec3 objectNormal=normalize(cross(dr,vec3(0.,1.,0.))); if(A<0.)r0=vec3(0.,0.,-.01);`)
     .replace('#include <begin_vertex>', 'vec3 transformed=r0; vBk=r0;').replace('#include <uv_vertex>', '#include <uv_vertex>\n vI=aI; vMapUv.x=pow(uv.x,1.5);'),
     // a leaf carries the right-hand page away on its face and brings the left-hand page back on its last back, so nothing ever pops
-    f => f.replace('#include <common>', `#include <common>\nuniform sampler2D uText; uniform float uT; varying float vI; varying vec3 vBk; ${BOOK}`)
-      .replace('#include <map_fragment>', `vec2 pv=vec2(gl_FrontFacing?.5+.5*vMapUv.x:.5-.5*vMapUv.x,vMapUv.y); float isText=(gl_FrontFacing?vI<.5:vI>${(PAGES - 1.5).toFixed(1)})?0.:1.;
-        diffuseColor*=texture2D(map,pv); vec3 bem; book(pv,gl_FrontFacing?0.:1.,diffuseColor.rgb,bem); diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(uText,pv).rgb*.69,isText); bem*=1.-isText; diffuseColor.rgb*=.42+.58*smoothstep(0.,.13,vMapUv.x);`)
+    f => f.replace('#include <common>', `#include <common>\nuniform sampler2D uText; uniform float uT,uOne,uBack; varying float vI; varying vec3 vBk; ${BOOK}`)
+      .replace('#include <map_fragment>', `vec2 pv=vec2(gl_FrontFacing?.5+.5*vMapUv.x:.5-.5*vMapUv.x,vMapUv.y); float isText=(gl_FrontFacing?vI<.5:vI>${(PAGES - 1.5).toFixed(1)})?0.:1.-uOne;
+        diffuseColor*=texture2D(map,pv); vec3 bem; book(pv,gl_FrontFacing?uBack:1.-uBack,diffuseColor.rgb,bem); diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(uText,pv).rgb*.69,isText); bem*=1.-isText; diffuseColor.rgb*=.42+.58*smoothstep(0.,.13,vMapUv.x);`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=bem;'));
   const riffle = new THREE.Mesh(rg, rifM); riffle.frustumCulled = false; riffle.receiveShadow = true; riffle.visible = false; book.add(riffle);
 
@@ -327,12 +327,16 @@ const end = [9, null, 9, .86], TL = { fire: [[.10, 'back', 34, .95], [.34, 'push
     // pages: gusts lift the corners, a cast riffles the book
     const gust = smooth(.25, 1, .5 + .5 * Math.sin(t * .47) * Math.sin(t * .31 + 1.3)) * .020 + .0035; lift.t[0] = gust + cast * .012 + lk * .004; lift.t[1] = gust * .9 * (1 - cast) + .001 + lk * .004 + wk * .006; lift.step(dt); glowU.uLift.value.set(Math.max(0, lift.x[0]), Math.max(0, lift.x[1]));
     rbU.uSw.value.set(Math.sin(t * 1.7) * .006 - sx * .25 + bx * 1.5, Math.sin(t * 2.3 + 1) * .005 + gust * .3 + cast * .03);
-    if (turning) { turnT += dt * 1.3; const start = i => .12 + i * .36, D = 1.5, last = PAGES - 1; // a leaf is picked up gently, hangs for a moment near the top, floats down and stays until the last one covers it
+    if (one) { // a single leaf, turned by hand: forward or back
+      turnT += dt / (wish !== target || next >= 0 ? .30 : .62); const u = Math.min(1, turnT), e = u * u * (3 - 2 * u), b = Math.sin(Math.min(1, u * 1.25) * Math.PI) * 1.05 - Math.sin(Math.max(0, u - .6) / .4 * Math.PI) * .4, back = one < 0;
+      rifU.uA.value[0] = (back ? 1 - e : e) * Math.PI; rifU.uB.value[0] = back ? -b : b; glowU.uSelR.value = back ? 0 : 1; glowU.uSelL.value = back ? 1 : 0;
+      if (u >= 1) { one = 0; glowU.uOne.value = glowU.uBack.value = 0; rifU.uA.value.fill(-1); open(target, true); if (next >= 0) { const n = next; next = -1; wish = n; turnTo(n); } else if (wish !== spread) leaf(Math.sign(wish - spread)); } }
+    else if (turning) { turnT += dt * 1.3; const start = i => .12 + i * .36, D = 1.5, last = PAGES - 1; // a leaf is picked up gently, hangs for a moment near the top, floats down and stays until the last one covers it
       for (let i = 0; i < PAGES; i++) { const u = clamp((turnT - start(i)) / D, 0, 1), q = u * u * u * (u * (6 * u - 15) + 10), e = clamp(q * .82 + u * .18 - .05 * Math.sin(u * 6.283), 0, 1), m = Math.sin(u * Math.PI);
         rifU.uA.value[i] = turnT < start(i) ? -1 : e * Math.PI; rifU.uB.value[i] = (Math.sin(Math.min(1, u * 1.35) * Math.PI) * .95 - Math.sin(Math.max(0, u - .55) / .45 * Math.PI) * .55) + Math.sin(t * 5.1 + i * 2) * .07 * m; }
       glowU.uMid.value = turnT >= start(0) && turnT < start(last) ? 1 : 0; glowU.uSelR.value = turnT >= start(0) ? 1 : 0;
-      if (turnT >= start(last) + D) { turning = false; rifU.uA.value.fill(-1); open(target); if (next >= 0) { const n = next; next = -1; turnTo(n); } } }
-    riffle.visible = turning;
+      if (turnT >= start(last) + D) { turning = false; rifU.uA.value.fill(-1); open(target, true); if (next >= 0) { const n = next; next = -1; turnTo(n); } else if (wish !== spread) leaf(Math.sign(wish - spread)); } }
+    riffle.visible = turning || one !== 0;
 
     // ink glow: soft while listening, bright for the spell that was spoken
     const dec = Math.exp(-dt * 1.7), soft = lk * (.16 + mic * .30 + .04 * Math.sin(t * 3.1)); for (let i = 0; i < 14; i++) { const l = glowU.uLeft.value[i]; if (was[i] > 0 && l <= 0) castGlow[i] = Math.max(castGlow[i], .95); was[i] = l; castGlow[i] *= dec; glowU.uGl.value[i] = Math.max(soft, castGlow[i]); }   // soft while listening, bright for the spell that was spoken, a wink when one is ready again
@@ -342,8 +346,11 @@ const end = [9, null, 9, .86], TL = { fire: [[.10, 'back', 34, .95], [.34, 'push
     _v.set(-.004, -.045, -.085).applyQuaternion(H.quat).add(H.pos); palm.position.copy(_v); palm.quaternion.copy(H.quat); palm.updateMatrixWorld();
   }
   // ---- the open pages
-  function open(k) { spread = target = k; glowU.uInkO.value = inks[k] || inks[0]; glowU.uInkN.value = glowU.uInkO.value; glowU.uBO.value = glowU.uBN.value = inks[k] ? k : 0; glowU.uSelL.value = glowU.uSelR.value = 0; glowU.uMid.value = 0; }
-  function turnTo(k) { if (!inks[k]) return; if (turning) { if (k !== target) next = k; else next = -1; return; } if (k === spread) return; target = k; glowU.uInkN.value = inks[k]; glowU.uBN.value = k; turning = true; turnT = 0; }
+  let one = 0, wish = 0; const leaf = d => { const k = spread + d; if (!inks[k]) { wish = spread; return; } one = d; turnT = 0; target = k; glowU.uInkN.value = inks[k]; glowU.uBN.value = k; glowU.uOne.value = 1; glowU.uBack.value = d < 0 ? 1 : 0; };
+  // the reader's own hand: one page on or back. Turning on quickly is fine, the pages hurry along
+  function browse(d) { const k = clamp(wish + d, 0, 6); if (k === wish) return false; wish = k; if (!one && !turning) leaf(Math.sign(wish - spread)); return true; }
+  function open(k, hand) { spread = target = k; if (!hand) wish = k; glowU.uInkO.value = inks[k] || inks[0]; glowU.uInkN.value = glowU.uInkO.value; glowU.uBO.value = glowU.uBN.value = inks[k] ? k : 0; glowU.uSelL.value = glowU.uSelR.value = 0; glowU.uMid.value = 0; }
+  function turnTo(k) { if (!inks[k]) return; wish = k; if (turning || one) { if (k !== target) next = k; else next = -1; return; } if (k === spread) return; target = k; glowU.uInkN.value = inks[k]; glowU.uBN.value = k; turning = true; turnT = 0; }
   const IDS = ['fire', 'lightning', 'freeze', 'meteor', 'shield', 'stonewall', 'blink', 'fly', 'heal', 'arise', 'link', 'copy', 'cloak', 'silence'];
   function cast(kind, pose = kind) { act = TL[pose] ? pose : 'fire'; actT = 0; const i = Math.max(0, IDS.indexOf(kind)); castGlow[i] = 1.25; turnTo(i >> 1); }
   function nudge(i) { castGlow[i] = Math.max(castGlow[i], .5); turnTo(i >> 1); }   // asked for a spell that still rests: show it
@@ -357,5 +364,5 @@ const end = [9, null, 9, .86], TL = { fire: [[.10, 'back', 34, .95], [.34, 'push
     if (l.trim) lookU.uTrim.value.set(l.trim);
     if (l.skin) { _c.set(l.skin); const r = _c.r / SKIN0.r, g = _c.g / SKIN0.g, b = _c.b / SKIN0.b, m = (r + g + b) / 3; skin.color.setRGB(m + (r - m) * .7, m + (g - m) * .7, m + (b - m) * .7); }
   }
-  return { scene, fxScene, camera, update, cast, nudge, setRest, turnTo, castPoint, setLook, palm, light, bookGlow, tune, sun, hands, _book: book, _poses: { POSES_R, HOLD_L, LP } };
+  return { scene, fxScene, camera, update, cast, nudge, setRest, turnTo, flip: browse, page: () => spread, castPoint, setLook, palm, light, bookGlow, tune, sun, hands, _book: book, _poses: { POSES_R, HOLD_L, LP } };
 }

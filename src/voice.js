@@ -12,7 +12,7 @@ export function createVoice({ spells, onSpell, onSaid, onProgress }) {
     else if (m.type === 'heard') { castFor = m.press; onSaid?.(m); onSpell(m.label, m.second); } else if (m.type === 'said') onSaid?.(m);
   };
   // called once the menu is up, so the download never delays it
-  v.load = () => { if (v.loading) return; v.loading = true; worker = new Worker(new URL('./voice-worker.js?3e8d2230', import.meta.url), { type: 'module' }); worker.onmessage = hear; worker.onerror = e => { v.error = e.message || 'voice worker failed'; }; worker.postMessage({ type: 'mode', mode: v.mode, bar: v.bar }); worker.postMessage({ type: 'init', spells }); if (rate) worker.postMessage({ type: 'rate', rate }); if (v.listening) worker.postMessage({ type: 'start', press: v.press }); };
+  v.load = () => { if (v.loading) return; v.loading = true; worker = new Worker(new URL('./voice-worker.js?85f2d934', import.meta.url), { type: 'module' }); worker.onmessage = hear; worker.onerror = e => { v.error = e.message || 'voice worker failed'; }; worker.postMessage({ type: 'mode', mode: v.mode, bar: v.bar }); worker.postMessage({ type: 'init', spells }); if (rate) worker.postMessage({ type: 'rate', rate }); if (v.listening) worker.postMessage({ type: 'start', press: v.press }); };
   v.setMode = (mode, bar) => { v.mode = mode; v.bar = bar; worker.postMessage({ type: 'mode', mode, bar }); };   // bar: how unsure it may be and still cast, 1 is normal
 
   v.startMic = async ctx => {

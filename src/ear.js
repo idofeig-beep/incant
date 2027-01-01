@@ -14,16 +14,16 @@ export function createEar({ recognizer, spells, rate = 48000, emit }) {
   function best() { A.tail = B.tail = false; const a = read(lanes[0], A), b = read(lanes[1], B); return b.len && (!a.len || b.d < a.d) ? b : a; }
   function judge(force) {
     if (!lanes[0].h.length && !lanes[1].h.length) { if (spoke > .12 && force && !said) emit({ type: 'said', label: null, sure: 0, ok: false, press }); return false; }
-    const r = best(); let max = r.max * e.bar; if (e.mode === 'open') max *= .82; let ok = !!r.label && r.d < max && !(r.d2 - r.d < .02 && r.d > .22);
+    const r = best(); let max = r.max * e.bar; max *= e.mode === 'open' ? .88 : 1.12; let ok = !!r.label && r.d < max && !(r.d2 - r.d < .02 && r.d > .22);
     if (e.mode === 'open' && (r.tail || spoke > 1.7 || lead < .18)) ok = false;   // when the mic is always open, a spell has to stand on its own
-    if (own < .13) ok = false;   // somebody else's voice, the speakers or a bump on the desk: not you
+    if (own < (e.mode === 'open' ? .1 : .045)) ok = false;   // the speakers, somebody else or a bump on the desk: not you. Easy to pass while the button is held, because then you mean it
     const close = r.d2 - r.d < .12 ? r.second : null; emit({ type: ok ? 'heard' : 'said', label: r.label, second: close, sure: 1 - Math.min(1, r.d / .8), d: r.d, ok, press }); said = true; return ok;
   }
   // a = cleaned microphone, b = untouched microphone, both `rate` samples a second
   function feed(a, b) {
     if (!e.live) return; const dt = a.length / e.rate; let lv;
     // is it really you? The cleaned microphone has the speakers and the room taken out, so your voice must be there too, well above its own silence
-    let sa = 0, sb = 0; for (let i = 0; i < a.length; i += 2) { sa += a[i] * a[i]; sb += b[i] * b[i]; } sa = Math.sqrt(sa * 2 / a.length) || 0; sb = Math.sqrt(sb * 2 / b.length) || 0; floor += (Math.min(sa, .02) - floor) * (sa < floor ? .3 : .004); if (sa > Math.max(.0016, floor * 2.4) && sa > sb * .16) own += dt;
+    let sa = 0, sb = 0; for (let i = 0; i < a.length; i += 2) { sa += a[i] * a[i]; sb += b[i] * b[i]; } sa = Math.sqrt(sa * 2 / a.length) || 0; sb = Math.sqrt(sb * 2 / b.length) || 0; floor += (Math.min(sa, .02) - floor) * (sa < floor ? .3 : .004); if (e.mode === 'open' ? sa > Math.max(.0012, Math.min(floor, .003) * 2) && sa > sb * .1 : sa > .0006 && sa > sb * .03) own += dt;
     [lanes[0].pk] = level(a, lanes[0].pk, G0[0], G0[1]); [lanes[1].pk, lv] = level(b, lanes[1].pk, G1[0], G1[1]); const loud = lv > lanes[1].pk * .25 && lv > .006;
     if (loud) { if (!spoke) lead = before; spoke += dt; quiet = 0; } else { quiet += dt; before = spoke ? 0 : Math.min(2, before + dt); }
     for (let i = 0; i < 2; i++) { const l = lanes[i]; l.calm += dt; l.st.acceptWaveform(e.rate, i ? b : a); let moved = false; while (recognizer.isReady(l.st)) { recognizer.decode(l.st); moved = true; } if (!moved) continue; const t = recognizer.getResult(l.st).tokens || []; if (t.length !== l.n) { for (let k = l.n; k < t.length; k++) for (const s of sounds(t[k])) l.h.push(s); l.n = t.length; l.calm = 0; } }

@@ -17,7 +17,7 @@ export const BANDS_M = [
 ];
 export const QUALITY_M = [{ n: .8, r: .86 }, { n: .9, r: .94 }, { n: 1, r: 1 }, { n: 1.12, r: 1.06 }];
 export const QUALITY = [
-  { n: .58, r: .7 }, { n: .78, r: .85 }, { n: 1, r: 1 }, { n: 1.22, r: 1.15 },
+  { n: .46, r: .55, f: .6 }, { n: .74, r: .8, f: .8 }, { n: 1, r: 1 }, { n: 1.22, r: 1.15 },
 ];
 
 const MOTION = /* glsl */`
@@ -216,7 +216,7 @@ export function createGrass({ scene, shared, height, quality, C, mobile }) {
   function setQuality(q) {
     const Q = QS[q];
     for (const L of list) {
-      const b = L.b, i = list.indexOf(L); L.n = Math.round(b.n * (L.flower ? 1 : Q.n)); const k = L.flower ? 1 : Q.r;
+      const b = L.b, i = list.indexOf(L); L.n = Math.round(b.n * (L.flower ? Q.f || 1 : Q.n)); const k = L.flower ? 1 : Q.r;
       L.r0 = b.r0 * k; L.r1 = b.r1 * k; const pitch = b.tile / L.n;
       // widths compensate for density so coverage stays the same
       const base = (mobile ? [1.45, 2.5, 6.8] : [1.0, 1.55, 2.7, 6.0])[i] || 1, minW = (mobile ? [0, .0009, .0012] : [0, .00052, .00066, .00082])[i] || 0;

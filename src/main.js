@@ -39,7 +39,7 @@ const perf = createPerf(gl, { mobile: TOUCH, choice: TEST ? Q.get('q') || '2' : 
 
 // Start-up order: the land and your wizard first, then the menu. Hands, sounds, monsters and the spell listener follow behind it.
 const mark = (() => { window.__load = {}; return k => { window.__load[k] = Math.round(performance.now()); }; })(), refresh = perf.measureRefresh();
-const audio = createAudio(), voice = createVoice({ spells: SPELLS, onSpell: (l, second) => heard(l, second), onSaid: m => { if (menu.screen === 'prac') menu.heard({ ...m, ok: m.type === 'heard' }); } }); go.textContent = 'Loading'; mark('scripts');
+const audio = createAudio(), voice = createVoice({ spells: SPELLS, onSpell: (l, second) => heard(l, second), onSaid: m => { if (menu.screen === 'prac') menu.heard({ ...m, ok: m.type === 'heard' }); else if (m.type === 'said' && playing && castMode !== 'open' && !me.down) message(m.label && m.sure > .3 ? `Was that “${SPELL_INFO[SPELL[m.label].i].name || m.label}”? Say it again` : 'I did not catch that', 1.6); } }); go.textContent = 'Loading'; mark('scripts');
 const world = await createWorld({ renderer, camera, quality: perf.quality, mobile: TOUCH }); mark('world'); go.textContent = 'Loading 50%';
 const mapRoot = new THREE.Group(), before = new Set(world.scene.children), map = Q.has('nomap') ? null : await createMap({ world, renderer, camera, quality: perf.quality, mobile: TOUCH }); for (const o of [...world.scene.children]) if (!before.has(o)) mapRoot.add(o); mapRoot.matrixAutoUpdate = false; world.scene.add(mapRoot); mark('map'); go.textContent = 'Loading 75%';
 const avatars = await createAvatars({ renderer, envMap: world.envMap, sunDir: world.sunDir, sunColor: world.sunColor }); avatars.lights = world.lights; mark('wizard'); go.textContent = 'Loading 85%';
@@ -81,29 +81,33 @@ function message(t, secs = 3.5) { if (t) say.textContent = t; say.classList.togg
 const listening = on => { if (castMode === 'open') voice.listen(playing || menu.screen === 'prac'); else voice.listen(on); };
 function hold(on) {
   if (castMode === 'open' && on) return; if (on === holding || (on && !playing && menu.screen !== 'prac')) return; holding = on; listening(on); dot.classList.toggle('hear', on); if (menu.screen === 'prac') { $('bHold').classList.toggle('on', on); return; }
-  if (on) { pressAt = time; if (voice.mic !== 'on' && voice.mic !== 'asking') message(micHelp(), 6); else if (!voice.ready) message(voice.error ? 'The spell listener could not load. Use the number keys to cast.' : 'Still learning to hear you, one moment…', 3); }
+  if (on) { pressAt = time; if (voice.mic !== 'on' && voice.mic !== 'asking') message(micHelp(), 6); else if (!voice.ready) message(voice.error ? 'The spell listener could not load. Reload the page to try again.' : 'Still learning to hear you, one moment…', 3); }
   else { const n = casts; if (time - pressAt > .5 && !me.down) setTimeout(() => { if (casts === n && !holding && playing && !queued && audio.ready) audio.play('fizzle', { gain: audio.MIX.fizzle }); }, 950); }
 }
 // voice chat: on, only while V is held, or off. Spells hear you either way.
 function setChat(c) { chat = ['on', 'key', 'off'].includes(c) ? c : 'on'; store.set('chat', chat); for (const id of ['chat', 'chat2']) $(id).value = chat; applyChat(); }
 const applyChat = () => { const on = chat === 'on' || (chat === 'key' && talking); voice.setMuted(!on); $('mic').textContent = chat === 'off' ? 'Voice chat off' : chat === 'key' ? (talking ? 'Talking' : TOUCH ? 'Voice chat off' : 'Hold V to talk') : ''; };
 for (const id of ['chat', 'chat2']) { for (const [v, t] of [['on', 'Always on'], ...(TOUCH ? [] : [['key', 'Hold V to talk']]), ['off', 'Off']]) { const o = document.createElement('option'); o.value = v; o.textContent = t; $(id).append(o); } $(id).onchange = e => setChat(e.target.value); }
-const micHelp = () => (voice.mic === 'denied' ? 'The microphone is blocked. Allow it in the address bar' : 'No microphone found') + (TOUCH ? '.' : ', or cast with the number keys.');
+const micHelp = () => (voice.mic === 'denied' ? 'The microphone is blocked. Allow it in the address bar' : 'No microphone found') + '. Spells only work when you say them.';
 addEventListener('mousedown', e => { if (playing && e.button === 0) hold(true); else if (menu.screen === 'prac' && e.button === 0 && !e.target.closest('input,select,button')) hold(true); else if (entered && !playing && menu.screen === 'enter') lock(); }); addEventListener('mouseup', e => { if (e.button === 0) hold(false); }); addEventListener('blur', () => { hold(false); talking = false; applyChat(); }); addEventListener('contextmenu', e => e.preventDefault());
 $('bHold').addEventListener('pointerdown', e => { e.preventDefault(); hold(true); }); addEventListener('pointerup', () => { if (menu.screen === 'prac') hold(false); });
 addEventListener('mousemove', e => { if (playing && Math.abs(e.movementX) < 400 && Math.abs(e.movementY) < 400) player.look(e.movementX, e.movementY); });
 const KEYS = Object.fromEntries(['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal', 'BracketLeft', 'BracketRight'].map((k, i) => [k, SPELL_INFO[i].id]));
+// the pages: wheel down or 2 is one on, wheel up or 1 is one back
+const page = d => { if (view.flip?.(d) && audio.ready) audio.play('page', { gain: audio.MIX.page * .8, rate: 1.15, vary: .12 }); };
+let wheel = 0, wheelAt = 0; addEventListener('wheel', e => { if (!playing) return; e.preventDefault(); const n = performance.now(), d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1); if (n - wheelAt > 250 || d * wheel < 0) wheel = 0; wheelAt = n; wheel += d; if (Math.abs(wheel) >= 50) { page(Math.sign(wheel)); wheel = 0; } }, { passive: false });
 addEventListener('keydown', e => {
   if (e.code === 'Tab' && entered && (playing || menu.tab)) { e.preventDefault(); if (e.repeat) return; toggleTab(); return; }
-  if (!playing || e.repeat || e.altKey || e.metaKey) return; if (KEYS[e.code]) heard(KEYS[e.code]); if (e.code === 'KeyM') setChat(chat === 'off' ? 'on' : 'off'); if (e.code === 'KeyV' && chat === 'key') { talking = true; applyChat(); } if (e.code === 'KeyR') match.back();
+  if (!playing || e.repeat || e.altKey || e.metaKey) return; if (e.code === 'Digit2' || e.code === 'Numpad2') page(1); if (e.code === 'Digit1' || e.code === 'Numpad1') page(-1); if (e.code === 'KeyM') setChat(chat === 'off' ? 'on' : 'off'); if (e.code === 'KeyV' && chat === 'key') { talking = true; applyChat(); } if (e.code === 'KeyR') match.back();
 }); addEventListener('keyup', e => { if (e.code === 'KeyV' && talking) { talking = false; applyChat(); } });
 async function lock() { if (TOUCH) { touch.fullscreen(); setPlaying(true); return; } try { const r = canvas.requestPointerLock({ unadjustedMovement: true }); if (r?.catch) await r.catch(() => canvas.requestPointerLock()); } catch { } setTimeout(() => { if (!playing && entered && !menu.tab && menu.screen !== 'pause') { menu.screen = 'enter'; menu.show(false); message('Click to enter', 999); } }, 250); }
 const startLoops = () => { if (!loops) loops = { listen: audio.loop('listen', { gain: 0 }), fly: null, soul: null }; };
 function toggleTab() { if (menu.tab) { menu.setTab(false); lock(); } else { menu.setTab(true); if (TOUCH) setPlaying(false); else document.exitPointerLock(); } }
 // stepping out of the menu into the field
+let allReady = false, waiting = false, loaded = 0; const loadNote = () => { const t = `Getting everything ready… ${Math.min(99, Math.round(loaded * 100))}%`; if (waiting) menu.note(t); $('ready').textContent = allReady ? '' : t; }, step = k => { loaded = Math.max(loaded, k); loadNote(); };
 async function enter() {
   entered = true; audio.ctx.resume();
-  await mic(); if (!view.ready || !audio.ready) { menu.note('Opening your spellbook…'); await Promise.all([handsReady, soundReady]); } if (!entered) return; menu.note(''); startLoops(); lock();
+  await mic(); if (!allReady) { waiting = true; loadNote(); await Promise.all([handsReady, soundReady]); waiting = false; } if (!entered) return; menu.note(''); startLoops(); lock();
 }
 const mic = async () => { if (voice.mic === 'off') { menu.note('Allow the microphone so the field can hear your spells.'); await Promise.race([voice.startMic(audio.ctx), new Promise(r => setTimeout(r, 20000))]); menu.note(''); } };
 voice.onTrack = t => net.setTrack(t);
@@ -220,9 +224,10 @@ function draw(dt) {
   renderer.info.reset(); perf.begin(); post.begin(); if (view.scene.visible) { gl.depthRange(0, .05); renderer.render(view.scene, view.camera); } gl.depthRange(.05, 1); renderer.render(world.scene, camera); if (view.fxScene.visible) { gl.depthRange(0, .05); renderer.render(view.fxScene, view.camera); } gl.depthRange(0, 1);
   ps.time = time; ps.dt = dt; ps.shock = spells.shock; ps.flash = world.flash * .5; ps.gloom = spells.gloom || 0; ps.exposure = 1 - .6 * ps.gloom; ps.listen = listenAmt; ps.ghost = player.ghost ? Math.min(1, me.downT) : 0; post.render(ps); perf.end();
 }
+let stillTo = 0, drew = false;   // while loading, a slow computer paints the menu only now and then, so the loading gets most of its time
 let last = performance.now(), fpsN = 0, fpsT = last;
 function frame(now) {
-  requestAnimationFrame(frame); const raw = (now - last) / 1000; last = now; const dt = Math.min(.05, Math.max(.0005, raw)); simulate(dt); draw(dt); perf.tick(raw);
+  requestAnimationFrame(frame); const raw = (now - last) / 1000; if (!allReady) { if (now < stillTo) return; if (raw > .05 && drew) { stillTo = now + Math.min(2500, raw * 5000); drew = false; last = now; return; } drew = true; } last = now; const dt = Math.min(.05, Math.max(.0005, raw)); simulate(dt); draw(dt); perf.tick(raw);
   fpsN++; if (now - fpsT > 500) { if (sf.checked) $('fps').textContent = `${Math.round(fpsN * 1000 / (now - fpsT))} fps` + (perf.gpuMs ? `\nGPU ${perf.gpuMs.toFixed(1)} ms` : ''); fpsN = 0; fpsT = now; }
 }
 // a tab in the background gets no frames, but if you are the host the others still need their match to go on
@@ -232,22 +237,37 @@ async function warm(pairs) {
   const hidden = []; for (const [sc] of pairs) sc.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
   const old = renderer.getRenderTarget(); renderer.setRenderTarget(post.target); const jobs = pairs.map(([sc, c]) => renderer.compileAsync(sc, c)); for (const o of hidden) o.visible = false; renderer.setRenderTarget(old); await Promise.all(jobs); return hidden;
 }
-// Every mesh is really drawn once, even those that start empty: Windows builds the last piece of a shader only at its first draw, and that must not happen in a fight
-const firstDraw = (pairs, hidden) => { for (const o of hidden) o.visible = true; const undo = []; for (const [sc] of pairs) sc.traverse(o => { const g = o.geometry; if (o.isLOD) { undo.push([o, 'autoUpdate', o.autoUpdate]); o.autoUpdate = false; for (const l of o.levels) { undo.push([l.object, 'visible', l.object.visible]); l.object.visible = true; } } if (!g) return; undo.push([o, 'frustumCulled', o.frustumCulled]); o.frustumCulled = false; if (o.isInstancedMesh && !o.count) { undo.push([o, 'count', 0]); o.count = 1; } if (g.isInstancedBufferGeometry && g.instanceCount === 0) { undo.push([g, 'instanceCount', 0]); g.instanceCount = 1; } if (g.drawRange.count === 0) { undo.push([g.drawRange, 'count', 0]); g.drawRange.count = 3; } }); renderer.setRenderTarget(warmRT); for (const [sc, c] of pairs) renderer.render(sc, c); renderer.setRenderTarget(null); for (const [o, k, v] of undo.reverse()) o[k] = v; for (const o of hidden) o.visible = false; };   // a tiny off-screen draw, so the driver finishes its own work too
+const frameGap = () => new Promise(r => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); setTimeout(r, 0); }); });
+// lets a frame through now and then. The slower the computer draws, the more gets done in between, so waiting for pictures never takes the larger part
+let airAt = 0, air = 14; const breathe = async () => { const n = performance.now(); if (n - airAt < air) return; await frameGap(); const e = performance.now(); air = Math.max(14, Math.min(1500, (e - n) * 2.5)); airAt = e; };
+// The same, a few at a time, so the menu keeps moving while the rest gets ready
+async function warmSlow(pairs, from, to) {
+  const all = []; for (const [sc, c] of pairs) { const seen = new Set(); sc.traverse(o => { if (!o.material) return; const k = [o.material].flat().map(m => m.uuid).join() + (o.isSkinnedMesh ? 's' : '') + (o.isInstancedMesh ? 'i' : ''); if (!seen.has(k)) { seen.add(k); all.push([o, c, sc]); } }); }
+  const N = perf.soft ? 12 : 2; for (let i = 0; i < all.length; i += N) { const old = renderer.getRenderTarget(), jobs = []; renderer.setRenderTarget(post.target); for (const [o, c, sc] of all.slice(i, i + N)) { const kids = o.children.slice(), was = o.visible; o.visible = true; o.children.length = 0; try { jobs.push(renderer.compileAsync(o, c, sc.isScene ? sc : world.scene)); } finally { o.children.push(...kids); o.visible = was; } } renderer.setRenderTarget(old); await Promise.all(jobs); step(from + (to - from) * Math.min(1, (i + N) / all.length)); await breathe(); }
+}
+async function firstDrawSlow(pairs, from, to) {
+  const groups = []; for (const [sc, c] of pairs) { const L = []; sc.traverse(o => { if (o.geometry) L.push(o); }); for (let i = 0; i < L.length; i += 4) groups.push([sc, c, new Set(L.slice(i, i + 4))]); }
+  for (let i = 0; i < groups.length; i++) {
+    const [sc, c, set] = groups[i], undo = [], put = (o, k, v) => { undo.push([o, k, o[k]]); o[k] = v; }; sc.traverse(o => { if (!o.visible) put(o, 'visible', true); if (o.isLOD) put(o, 'autoUpdate', false); const g = o.geometry; if (!g) return; if (!set.has(o)) { put(o.layers, 'mask', 0); return; } put(o, 'frustumCulled', false); if (o.isInstancedMesh && !o.count) put(o, 'count', 1); if (g.isInstancedBufferGeometry && g.instanceCount === 0) put(g, 'instanceCount', 1); if (g.drawRange.count === 0) put(g.drawRange, 'count', 3); });
+    const old = renderer.getRenderTarget(); renderer.setRenderTarget(warmRT); try { renderer.render(sc, c); } finally { renderer.setRenderTarget(old); for (const [o, k, v] of undo.reverse()) o[k] = v; } step(from + (to - from) * (i + 1) / groups.length); await breathe();
+  }
+}
+// Every mesh is really drawn once, even those that start empty: Windows builds the last piece of a shader only at its first draw, and that must not happen in a fight. A tiny off-screen picture is enough
 const warmRT = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 4 });
 window.__game = { G, me, combat, bodies, match, test, playtest, touch, net, players, avatars, menu, self, look, enter, world, map, solid, walls, view, post, player, spells, audio, voice, camera, renderer, perf, progress, simulate, draw, heard, readyAt, reset, set playing(v) { playing = v; }, hold(v) { playing = true; hold(v); playing = false; }, setPlaying, get time() { return time; } };
-go.textContent = 'Loading 95%';
+go.textContent = 'Loading 95%'; if (perf.soft) { $('softnote').hidden = false; document.documentElement.classList.add('slow'); }
 // First visit: every shader takes the driver a moment, so the menu only waits for the field and the wizards. The buildings follow right behind it
-const mapReady = (async () => { mapRoot.visible = false; const fx = [spells.particles.mesh, ...spells.meshes, ...G.crystals.meshes, mapRoot]; for (const m of fx) world.scene.remove(m); await warm([[world.scene, camera]]); for (const m of fx) world.scene.add(m); return async () => { const was = []; mapRoot.traverse(o => { if (o !== mapRoot && !o.visible) { was.push(o); o.visible = true; } }); const old = renderer.getRenderTarget(); renderer.setRenderTarget(post.target); const job = renderer.compileAsync(mapRoot, camera, world.scene); for (const o of was) o.visible = false; renderer.setRenderTarget(old); await job; mapRoot.visible = true; mark('land'); }; })(), showMap = await mapReady;
+const mapReady = (async () => { mapRoot.visible = false; const fx = [spells.particles.mesh, ...spells.meshes, ...G.crystals.meshes, mapRoot]; for (const m of fx) world.scene.remove(m); await warm([[world.scene, camera]]); for (const m of fx) world.scene.add(m); return async () => { await warmSlow([[mapRoot, camera]], .02, .3); mapRoot.visible = true; mark('land'); }; })(), showMap = await mapReady;
 await refresh; if (map) match.spot(); simulate(.004); draw(.004); mark('menu');
 const handsReady = (async () => {
   await showMap();
   const real = await createView({ renderer, envMap: world.envMap, sunDir: world.sunDir, sunColor: world.sunColor }); real.fxScene.add(...view.fxScene.children); Object.assign(view, real); view.camera.aspect = innerWidth / innerHeight; view.camera.updateProjectionMatrix(); view.setLook?.(look); baseTune.env = view.tune?.env ?? 1; baseTune.sun = view.tune?.sun ?? 1; mark('hands');
-  players.warm(look); { const a = avatars.make(look); a.fx.ghost = .4; a.fx.frozen = .5; a.fx.cloak = .3; a.group.visible = false; world.scene.add(a.group); a.update(.001, { speed: 0, yaw: 0, pitch: 0, onGround: true }); G.rehearse = a; } const pairs = [[view.scene, view.camera], [view.fxScene, view.camera], [world.scene, camera]]; const hidden = await warm(pairs); firstDraw(pairs, hidden); world.scene.remove(G.rehearse.group); G.rehearse.dispose?.(); view.ready = true; mark('spells');
-  try { const { createMonsters } = await import('./monsters.js'), before = new Set(world.scene.children), mon = await createMonsters({ scene: world.scene, renderer, sunDir: world.sunDir, sunColor: world.sunColor, envMap: world.envMap, height: world.height, quality: perf.quality, mobile: TOUCH, lights: world.lights }); const q = new THREE.Scene(), added = world.scene.children.filter(o => !before.has(o)); void q; void added; const h2 = await warm([[world.scene, camera]]); firstDraw([[world.scene, camera]], h2); G.horde = createHorde(G, mon); G.mon = mon; wireHorde(); mark('monsters'); } catch (e) { console.warn('monsters', e.message); }
+  players.warm(look); { const a = avatars.make(look); a.fx.ghost = .4; a.fx.frozen = .5; a.fx.cloak = .3; a.group.visible = false; world.scene.add(a.group); a.update(.001, { speed: 0, yaw: 0, pitch: 0, onGround: true }); G.rehearse = a; } const pairs = [[view.scene, view.camera], [view.fxScene, view.camera], [world.scene, camera]]; await warmSlow(pairs, .36, .62); await firstDrawSlow(pairs, .62, .8); world.scene.remove(G.rehearse.group); G.rehearse.dispose?.(); mark('spells');
+  try { const { createMonsters } = await import('./monsters.js'), before = new Set(world.scene.children), mon = await createMonsters({ scene: world.scene, renderer, sunDir: world.sunDir, sunColor: world.sunColor, envMap: world.envMap, height: world.height, quality: perf.quality, mobile: TOUCH, lights: world.lights }); const q = new THREE.Scene(), added = world.scene.children.filter(o => !before.has(o)); void q; void added; await warmSlow([[mon.group || world.scene, camera]], .84, .93); await firstDrawSlow([[world.scene, camera]], .93, 1); G.horde = createHorde(G, mon); G.mon = mon; wireHorde(); mark('monsters'); } catch (e) { console.warn('monsters', e.message); }
+  view.ready = true;
 })(), soundReady = audio.load().catch(e => console.warn('sound', e)).then(() => mark('sound'));
-if (TEST) { await Promise.all([handsReady, soundReady]); voice.load(); $('menu').style.display = Q.has('menu') ? '' : 'none'; entered = !Q.has('menu'); menu.screen = entered ? 'play' : 'home'; menu.ready(); window.__ready = true; }
+if (TEST) { await Promise.all([handsReady, soundReady]); allReady = true; loadNote(); voice.load(); $('menu').style.display = Q.has('menu') ? '' : 'none'; entered = !Q.has('menu'); menu.screen = entered ? 'play' : 'home'; menu.ready(); window.__ready = true; }
 else {
   menu.ready(); menu.note((net.profile.name ? '' : 'Open “Your wizard” to pick your name and robes. ') + 'Headphones work best. Lightning makes bright flashes.'); const j = Q.get('join'); if (j) { menu.go('find'); $('jcode').value = j.slice(0, 5); }
-  requestAnimationFrame(t => { last = t; frame(t); }); Promise.all([handsReady, soundReady]).then(() => { voice.load(); if (cyc.checked) setCycle(true); });
+  requestAnimationFrame(t => { last = t; frame(t); }); Promise.all([handsReady, soundReady]).then(() => { allReady = true; loadNote(); voice.load(); if (cyc.checked) setCycle(true); });
 }
