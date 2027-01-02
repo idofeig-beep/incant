@@ -228,8 +228,8 @@ function draw(dt) {
 }
 let stillTo = 0, drew = false;   // while loading, a slow computer paints the menu only now and then, so the loading gets most of its time
 let last = performance.now(), fpsN = 0, fpsT = last;
-function frame(now) {
-  requestAnimationFrame(frame); const raw = (now - last) / 1000; if (!allReady) { if (now < stillTo) return; if (raw > .05 && drew) { stillTo = now + Math.min(2500, raw * 5000); drew = false; last = now; return; } drew = true; } last = now; const dt = Math.min(.05, Math.max(.0005, raw)); simulate(dt); draw(dt); perf.tick(raw);
+let leanT = 0; function frame(now) {
+  requestAnimationFrame(frame); const raw = (now - last) / 1000; if (!allReady) { if (now < stillTo) return; if (raw > .05 && drew) { stillTo = now + Math.min(2500, raw * 5000); drew = false; last = now; return; } drew = true; } last = now; const dt = Math.min(.05, Math.max(.0005, raw)); simulate(dt); draw(dt); perf.tick(raw); if (playing && now > leanT) { leanT = now + 150; voice.lean(spells.soulNear(me) ? 'arise' : null); }   // looking at a fallen friend: Arise is what you mean
   fpsN++; if (now - fpsT > 500) { if (sf.checked) $('fps').textContent = `${Math.round(fpsN * 1000 / (now - fpsT))} fps` + (perf.gpuMs ? `\nGPU ${perf.gpuMs.toFixed(1)} ms` : ''); fpsN = 0; fpsT = now; }
 }
 // a tab in the background gets no frames, but if you are the host the others still need their match to go on

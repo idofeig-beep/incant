@@ -1,10 +1,10 @@
 // The listener itself: sound in, spell out. Runs inside voice-worker.js (and in the tests).
 // The speech model writes down the sounds it hears; spell-match.js decides which spell name they are closest to.
-import { createMatcher, sounds } from './spell-match.js?73b9c192';
+import { createMatcher, sounds } from './spell-match.js?79fd8c93';
 const level = (p, pk, mx, dec) => { let m = 0; for (let i = 0; i < p.length; i++) { const x = p[i]; if (x !== x) p[i] = 0; else if (x > m) m = x; else if (-x > m) m = -x; } pk = Math.max(m, pk * dec, .003); const g = Math.min(mx, .5 / pk); for (let i = 0; i < p.length; i++) { const v = p[i] * g; p[i] = v > 1 ? 1 : v < -1 ? -1 : v; } return [pk, m]; };   // quiet talkers up, shouting down
 let G0 = [40, .985], G1 = [12, .985]; export const tune = (a, b) => { G0 = a; G1 = b; };   // how far quiet talkers are raised, and how fast that lets go
 export function createEar({ recognizer, spells, rate = 48000, emit }) {
-  const M = createMatcher(spells), lanes = [0, 1].map(() => ({ st: recognizer.createStream(), pk: .02, n: 0, h: [], calm: 0, out: {} })), e = { rate, live: false, mode: 'hold', bar: 1, feed, start, stop, reset, warm, learn: M.learn }; let own = 0, floor = .0006, press = 0, quiet = 0, spoke = 0, before = 1, lead = 1, said = false; const A = {}, B = {};
+  const M = createMatcher(spells), lanes = [0, 1].map(() => ({ st: recognizer.createStream(), pk: .02, n: 0, h: [], calm: 0, out: {} })), e = { rate, live: false, mode: 'hold', bar: 1, feed, start, stop, reset, warm, learn: M.learn, lean: l => { M.lean.label = l; } }; let own = 0, floor = .0006, press = 0, quiet = 0, spoke = 0, before = 1, lead = 1, said = false; const A = {}, B = {};
   function reset() { for (const l of lanes) { recognizer.reset(l.st); l.h.length = l.n = 0; l.calm = 0; } quiet = spoke = own = 0; said = false; }
   function warm() { const z = new Float32Array(4800); for (let i = 0; i < 6; i++) for (const l of lanes) { l.st.acceptWaveform(48000, z); while (recognizer.isReady(l.st)) recognizer.decode(l.st); } reset(); }
   function start(p) { press = p; reset(); lead = before = 1; e.live = true; }
@@ -14,7 +14,7 @@ export function createEar({ recognizer, spells, rate = 48000, emit }) {
   function best() { A.tail = B.tail = false; const a = read(lanes[0], A), b = read(lanes[1], B); return b.len && (!a.len || b.d < a.d) ? b : a; }
   function judge(force) {
     if (!lanes[0].h.length && !lanes[1].h.length) { if (spoke > .12 && force && !said) emit({ type: 'said', label: null, sure: 0, ok: false, press }); return false; }
-    const r = best(); let max = r.max * e.bar; if (e.mode === 'open') max *= .88; let ok = !!r.label && r.d < max && !(r.d2 - r.d < .035 && r.d > .16);
+    const r = best(); let max = r.max * e.bar * .95; if (e.mode === 'open') max *= .88; let ok = !!r.label && (r.d < max || (force && e.mode !== 'open' && r.len > 2 && r.len < 10 && !r.tail && r.d < .43 && r.d2 - r.d > .14)) && !(r.d2 - r.d < .035 && r.d > .16);
     if (e.mode === 'open' && (r.tail || spoke > 1.7 || lead < .18)) ok = false;   // when the mic is always open, a spell has to stand on its own
     if (own < (e.mode === 'open' ? .1 : .045)) ok = false;   // the speakers, somebody else or a bump on the desk: not you. Easy to pass while the button is held, because then you mean it
     const close = r.d2 - r.d < .12 ? r.second : null; emit({ type: ok ? 'heard' : 'said', label: r.label, second: close, sure: 1 - Math.min(1, r.d / .8), d: r.d, gap: r.d2 - r.d, ok, press, ways: lanes.map(l => M.spell(l.h)) }); said = true; return ok;

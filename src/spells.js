@@ -52,7 +52,7 @@ export function createSpells(G) {
     if (S.aim === 'foe') o.t = pickAt(eye, look, foeOf(b, kind), kind === 'meteor' ? 60 : 70, .15); else if (S.aim === 'friend') o.t = pickAt(eye, look, friendOf(b), 30, .2); else if (S.aim === 'any') o.t = pickAt(eye, look, c => c.kind !== 'monster' && c.kind !== 'crystal' && c !== b && !c.down && !(c.cloaked > 0 && players.foes(b, c)), 30, .2); else if (S.aim === 'soul') o.t = soulNear(b, eye, look);
     const d = solid.ray(eye.x, eye.y, eye.z, look.x, look.y, look.z, max); o.d = d < 0 ? max : d; o.x = eye.x + look.x * o.d; o.y = eye.y + look.y * o.d; o.z = eye.z + look.z * o.d; o.kind = d < 0 ? 'sky' : solid.hit.kind; o.lx = look.x; o.ly = look.y; o.lz = look.z; o.nx = d < 0 ? 0 : solid.hit.nx; o.ny = d < 0 ? 0 : solid.hit.ny; o.nz = d < 0 ? 0 : solid.hit.nz; return o;
   }
-  function soulNear(b, from, l) { let best = null, bs = .42; for (const c of players.list) { if (!c.down || !c.soul || c === b || c.copy || (b.team && players.foes(b, c))) continue; const d = c.soul.distanceTo(b.pos); if (d > 12) continue; to.set(c.soul.x - from.x, c.soul.y + .9 - from.y, c.soul.z - from.z).normalize(); const an = d < 2.2 ? 0 : Math.acos(clamp(to.dot(l), -1, 1)); if (an < bs) { bs = an; best = c; } } return best; }
+  function soulNear(b, from, l) { let best = null, bs = .62; for (const c of players.list) { if (!c.down || !c.soul || c === b || c.copy || (b.team && players.foes(b, c))) continue; const d = c.soul.distanceTo(b.pos); if (d > 15) continue; to.set(c.soul.x - from.x, c.soul.y + .9 - from.y, c.soul.z - from.z).normalize(); const an = d < 2.2 ? 0 : Math.acos(clamp(to.dot(l), -1, 1)); if (an < bs) { bs = an; best = c; } } return best; }
   s.soulNear = b => { eye.copy(camera.position); camera.getWorldDirection(look); return soulNear(b, eye, look); };
 
   // ---- casting
@@ -219,6 +219,13 @@ export function createSpells(G) {
   }
   function touch(b, p, r, h) { // did the flying thing pass through a standing body since the last frame
     const ax = b.prev.x - p.x, az = b.prev.z - p.z, bx = b.pos.x - b.prev.x, bz = b.pos.z - b.prev.z, l = bx * bx + bz * bz, t = l > 1e-8 ? clamp(-(ax * bx + az * bz) / l, 0, 1) : 0, y = b.prev.y + (b.pos.y - b.prev.y) * t; if (Math.hypot(ax + bx * t, az + bz * t) > r || y < p.y - .15 || y > p.y + h + .25) return false; b.pos.lerpVectors(b.prev, b.pos, t); return true; }
+  // is something about to land on this wizard? Gives the way out of it
+  s.threat = (b, out) => {
+    const foe = by => { const q = by && (players.get(by.id || by) || null); return !q || (q !== b && players.foes(q, b)); };
+    for (const k of rocks) if (k.on && foe(k.by)) { const dx = b.pos.x - k.at.x, dz = b.pos.z - k.at.z, d = Math.hypot(dx, dz); if (d < 7.5) { out.x = d > .1 ? dx / d : 1; out.z = d > .1 ? dz / d : 0; out.k = k; return true; } }
+    for (const k of balls) if (k.on && foe(k.by)) { const dx = b.pos.x - k.pos.x, dz = b.pos.z - k.pos.z, v = Math.hypot(k.vel.x, k.vel.z) || 1, vx = k.vel.x / v, vz = k.vel.z / v, al = dx * vx + dz * vz; if (al < 0 || al / v > 1.1) continue; const side = dx * -vz + dz * vx; if (Math.abs(side) < 2.6) { const s1 = side >= 0 ? 1 : -1; out.x = -vz * s1; out.z = vx * s1; out.k = k; return true; } }
+    return false;
+  };
   s.clear = () => { for (const b of balls) if (b.on) { b.on = false; b.mesh.visible = false; b.snd?.stop(.05); } for (const k of rocks) { k.on = false; k.mesh.visible = false; } while (fires.length) end(fires.pop()); later.length = 0; W.clear(); };
   let palmFl = 1; return s;
 }

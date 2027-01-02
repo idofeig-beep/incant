@@ -12,8 +12,9 @@ export function createVoice({ spells, onSpell, onSaid, onProgress }) {
     else if (m.type === 'heard') { castFor = m.press; onSaid?.(m); onSpell(m.label, m.second); } else if (m.type === 'said') onSaid?.(m);
   };
   // called once the menu is up, so the download never delays it
-  v.load = () => { if (v.loading) return; v.loading = true; worker = new Worker(new URL('./voice-worker.js?a11d564b', import.meta.url), { type: 'module' }); worker.onmessage = hear; worker.onerror = e => { v.error = e.message || 'voice worker failed'; }; worker.postMessage({ type: 'mode', mode: v.mode, bar: v.bar }); worker.postMessage({ type: 'learn', ways: v.ways }); worker.postMessage({ type: 'init', spells }); if (rate) worker.postMessage({ type: 'rate', rate }); if (v.listening) worker.postMessage({ type: 'start', press: v.press }); };
+  v.load = () => { if (v.loading) return; v.loading = true; worker = new Worker(new URL('./voice-worker.js?6b5660ce', import.meta.url), { type: 'module' }); worker.onmessage = hear; worker.onerror = e => { v.error = e.message || 'voice worker failed'; }; worker.postMessage({ type: 'mode', mode: v.mode, bar: v.bar }); worker.postMessage({ type: 'learn', ways: v.ways }); leant = null; worker.postMessage({ type: 'init', spells }); if (rate) worker.postMessage({ type: 'rate', rate }); if (v.listening) worker.postMessage({ type: 'start', press: v.press }); };
   v.said = m => onSaid?.(m); v.ways = []; v.learn = ways => { v.ways = ways; worker.postMessage({ type: 'learn', ways }); };   // the player's own way of saying each spell
+  let leant = null; v.lean = label => { if (label !== leant) { leant = label; worker.postMessage({ type: 'lean', label }); } };   // what the player is looking at makes one spell more likely
   v.setMode = (mode, bar) => { v.mode = mode; v.bar = bar; worker.postMessage({ type: 'mode', mode, bar }); };   // bar: how unsure it may be and still cast, 1 is normal
 
   v.startMic = async ctx => {

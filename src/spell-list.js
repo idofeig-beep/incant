@@ -1,19 +1,19 @@
 // Every spell name, in speech sounds (ARPABET without stress). Each text after the number is one way people say it;
 // "|.1" after a way makes it count a little less. The number is how far off it may sound and still count.
 export const SPELLS = [
-  ['fire', .36, 'F AY ER B AO L', 'F AY R B AO L', 'F AY AH B OW L', 'F AY B AO L', 'F AY ER B AH L', 'F EY R B OW L'],
-  ['lightning', .36, 'L AY T N IH NG', 'L AY T AH N IH NG', 'L AY T N IY N', 'L EY T N IH NG', 'L AY T IH N'],
-  ['meteor', .36, 'M IY T IY ER', 'M IY T IY AO R', 'M IY D IY ER', 'M IY T Y AO R', 'M EH T EH AO R', 'M IY T AH R', 'M IY T OW'],
+  ['fire', .40, 'F AY ER B AO L', 'F AY R B AO L', 'F AY AH B OW L', 'F AY B AO L', 'F AY ER B AH L', 'F EY R B OW L', 'F AY ER B OW L', 'F AY ER B UH L', 'F AA Y ER B OW L', 'F AY ER B AO', 'F AY R B AO', 'F AY B OW L', 'F AA R B AO L', 'F AY ER P AO L', 'F AY L B AO L|.02', 'F AY ER W AO L|.03', 'F AY ER|.07'],
+  ['lightning', .40, 'L AY T N IH NG', 'L AY T AH N IH NG', 'L AY T N IY N', 'L EY T N IH NG', 'L AY T IH N', 'L AY T IY N IH NG', 'L AY T EH N IH NG', 'L AY N IH NG|.03', 'L AY T N IH N', 'L AY T IH NG|.02', 'L AA IY T N IH NG', 'L AY D N IH NG', 'L AY T N|.03'],
+  ['meteor', .40, 'M IY T IY ER', 'M IY T IY AO R', 'M IY D IY ER', 'M IY T Y AO R', 'M EH T EH AO R', 'M EH T IY AO R', 'M EH T Y AO R', 'M IY T EH AO R', 'M IY T AH R', 'M IY T EH R', 'M IY T OW', 'M IY T IY AH', 'M IY T IY AA', 'M IY D IY AO R', 'M IH T IY ER'],
   ['shield', .38, 'SH IY L D', 'SH IY L', 'SH IH L D', 'SH IH L', 'SH EH L D', 'SH EY L D', 'SH AY L D|.03', 'SH IY AH L D', 'SH IY L AH D', 'SH IH L AH D', 'SH IY L T', 'SH IY L AH', 'CH IY L D', 'JH IY L D', 'S IY L D', 'S IY L', 'S IH L D', 'TH IY L D|.02', 'F IY L D|.04', 'Z IY L D|.03', 'SH UH L D|.03', 'SH AH L D|.03', 'SH IY D|.04', 'SH IH D|.05', 'S IY D|.06', 'SH IY W|.05'],
   ['blink', .36, 'B L IH NG K', 'B L IY NG K', 'B L IY N K', 'B L EH NG K', 'B AH L IH NG K', 'P L IH NG K', 'V L IH NG K', 'M L IH NG K', 'L IH NG K', 'L IY NG K', 'L IY N K', 'B L IH NG|.03', 'B L IH K|.03', 'B IH NG K|.03', 'P IH NG K|.04', 'W IH NG K|.03', 'F L IH NG K|.04', 'B EH N K|.05', 'TH IH NG K|.08', 'L IH K|.06'],   // "link" is a blink whose B was too soft to hear
-  ['fly', .24, 'F L AY', 'F L AA IY', 'F L EY|.06'],
-  ['heal', .24, 'HH IY L', 'HH IH L', 'HH IY AH L'],
-  ['arise', .28, 'AH R AY Z', 'ER AY Z', 'AH R AY S', 'AA R AY Z', 'EH R AY Z'],
+  ['fly', .32, 'F L AY', 'F L AA IY', 'F L AA|.03', 'F L EY|.06', 'F L AY T|.04', 'V L AY|.03', 'P L AY|.04', 'F R AY|.05', 'F AY|.07'],
+  ['heal', .30, 'HH IY L', 'HH IH L', 'HH IY AH L', 'HH EH L|.05', 'Y IY L|.05', 'IY L|.05', 'K IY L|.07', 'HH IY|.06', 'HH IY L Z|.03', 'HH IY L D|.05'],
+  ['arise', .40, 'AH R AY Z', 'ER AY Z', 'AH R AY S', 'AA R AY Z', 'EH R AY Z', 'AO R AY Z', 'EY R AY Z', 'AY R AY Z', 'IH R AY Z', 'R AY Z', 'R AY S', 'ER AY S', 'AA R AY S', 'AH R AY', 'AH R AA IY Z', 'AH R EY Z', 'AA R EY Z', 'AH R IY Z|.04', 'AA R IY S|.05', 'AH L AY Z|.03', 'AH W AY Z|.03', 'HH ER AY Z', 'AH R AY D|.04', 'AH R AY T|.06', 'AO R AY T|.07'],
   ['link', .32, 'CH EY N', 'CH EY N Z|.03', 'SH EY N', 'T EY N|.04', 'JH EY N', 'CH EH N', 'CH EY M', 'CH EY|.05', 'T SH EY N', 'CH IY N|.03'],
-  ['silence', .34, 'S AY L AH N S', 'S AY L EH N S', 'S AY L AH N T S', 'S EY L AH N S'],
-  ['copy', .30, 'K AA P IY', 'K AO P IY', 'K OW P IY', 'HH AA P IY|.06', 'K AH P IY'],
+  ['silence', .40, 'S AY L AH N S', 'S AY L EH N S', 'S AY L AH N T S', 'S EY L AH N S', 'S AY L IH N S', 'S AY L AO N S', 'S IY L EH N S', 'S IH L EH N S', 'S AA L AH N S', 'S AY L EH N T|.02', 'S AY L AH N|.03', 'S AY L AH S|.03', 'S AY N S|.04'],
+  ['copy', .36, 'K AA P IY', 'K AO P IY', 'K OW P IY', 'K AH P IY', 'K AA B IY', 'K AA P IH', 'K AO F IY|.03', 'G AA P IY', 'G AO P IY', 'K AA P EY|.03', 'K AO P EY|.03', 'HH AA P IY|.06', 'K AA P|.05'],
   ['cloak', .36, 'K L OW K', 'K L AO K', 'K L UH K', 'K L OW AH K', 'K L AO AH K', 'K L AA K', 'K L AW K', 'K L AH K', 'K L AE K', 'G L OW K', 'P L OW K', 'T L OW K', 'K R OW K|.04', 'F L OW K|.03', 'L OW K|.03', 'L AA K|.05', 'K OW K|.04', 'K UH K|.05', 'F OW K|.05', 'P OW K|.05', 'F UH L K|.03', 'P UH L K|.03', 'K L AW|.03', 'K L OW|.04', 'K L UW|.05', 'K L UH D L UH K|.03', 'IH N V IH Z IH B AH L', 'IH N V IH Z AH B OW L'],   // "Invisible" works too: a longer word is easier to hear
-  ['freeze', .29, 'F R IY Z', 'F R IY S', 'F R IH Z'],
+  ['freeze', .38, 'F R IY Z', 'F R IY S', 'F R IH Z', 'F R IY Z AH', 'F R EH Z|.03', 'F L IY Z|.03', 'P R IY Z|.03', 'V R IY Z', 'T R IY Z|.05', 'F R IY|.04', 'F IY Z|.04', 'F W IY Z'],
 ];
 // What the book and the Tab page show, in the order of the pages. rest = seconds until the same spell can be cast again (any two spells are 2.5 s apart).
 // aim: 'foe' locks on to an enemy near the crosshair, 'friend' to a teammate, otherwise it goes where you look or stays with you.

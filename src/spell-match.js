@@ -34,5 +34,6 @@ export function createMatcher(table) {
     return prev[n] / (n + .9);
   }
   // best spell for h[a..b); second = the nearest different spell, so close calls can be judged
-  return { learn, spell: h => h.map(i => NAMES[i]).join(' '), labels: table.map(t => t[0]), best(h, a = 0, b = h.length, out = {}) { let d = 9, d2 = 9, l = null, l2 = null, mx = 0; for (const p of P) { const x = dist(h, a, b, p.t) + p.extra; if (x < d) { if (p.label !== l) { d2 = d; l2 = l; } d = x; l = p.label; mx = p.max; } else if (x < d2 && p.label !== l) { d2 = x; l2 = p.label; } } out.label = l; out.d = d; out.max = mx; out.second = l2; out.d2 = d2; out.sure = Math.max(0, Math.min(1, 1 - d / .8)); return out; } };
+  const lean = { label: null, by: .15 };   // the spell that fits what the player is looking at is believed sooner
+  return { learn, lean, spell: h => h.map(i => NAMES[i]).join(' '), labels: table.map(t => t[0]), best(h, a = 0, b = h.length, out = {}) { let d = 9, d2 = 9, l = null, l2 = null, mx = 0; for (const p of P) { const x = dist(h, a, b, p.t) + p.extra - (p.label === lean.label ? lean.by : 0); if (x < d) { if (p.label !== l) { d2 = d; l2 = l; } d = x; l = p.label; mx = p.max; } else if (x < d2 && p.label !== l) { d2 = x; l2 = p.label; } } out.label = l; out.d = d; out.max = mx; out.second = l2; out.d2 = d2; out.sure = Math.max(0, Math.min(1, 1 - d / .8)); return out; } };
 }
