@@ -4,7 +4,7 @@ export const SPELLS = [
   ['fire', .36, 'F AY ER B AO L', 'F AY R B AO L', 'F AY AH B OW L', 'F AY B AO L', 'F AY ER B AH L', 'F EY R B OW L'],
   ['lightning', .36, 'L AY T N IH NG', 'L AY T AH N IH NG', 'L AY T N IY N', 'L EY T N IH NG', 'L AY T IH N'],
   ['meteor', .36, 'M IY T IY ER', 'M IY T IY AO R', 'M IY D IY ER', 'M IY T Y AO R', 'M EH T EH AO R', 'M IY T AH R', 'M IY T OW'],
-  ['shield', .30, 'SH IY L D', 'SH IY L', 'SH IH L D', 'CH IY L D', 'SH IY D|.05'],
+  ['shield', .38, 'SH IY L D', 'SH IY L', 'SH IH L D', 'SH IH L', 'SH EH L D', 'SH EY L D', 'SH AY L D|.03', 'SH IY AH L D', 'SH IY L AH D', 'SH IH L AH D', 'SH IY L T', 'SH IY L AH', 'CH IY L D', 'JH IY L D', 'S IY L D', 'S IY L', 'S IH L D', 'TH IY L D|.02', 'F IY L D|.04', 'Z IY L D|.03', 'SH UH L D|.03', 'SH AH L D|.03', 'SH IY D|.04', 'SH IH D|.05', 'S IY D|.06', 'SH IY W|.05'],
   ['blink', .36, 'B L IH NG K', 'B L IY NG K', 'B L IY N K', 'B L EH NG K', 'B AH L IH NG K', 'P L IH NG K', 'V L IH NG K', 'M L IH NG K', 'L IH NG K', 'L IY NG K', 'L IY N K', 'B L IH NG|.03', 'B L IH K|.03', 'B IH NG K|.03', 'P IH NG K|.04', 'W IH NG K|.03', 'F L IH NG K|.04', 'B EH N K|.05', 'TH IH NG K|.08', 'L IH K|.06'],   // "link" is a blink whose B was too soft to hear
   ['fly', .24, 'F L AY', 'F L AA IY', 'F L EY|.06'],
   ['heal', .24, 'HH IY L', 'HH IH L', 'HH IY AH L'],

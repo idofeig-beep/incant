@@ -38,7 +38,7 @@ const perf = createPerf(gl, { mobile: TOUCH, choice: TEST ? Q.get('q') || '2' : 
 
 // Start-up order: the land and your wizard first, then the menu. Hands, sounds, monsters and the spell listener follow behind it.
 const mark = (() => { window.__load = {}; return k => { window.__load[k] = Math.round(performance.now()); }; })(), refresh = perf.measureRefresh();
-const audio = createAudio(), voice = createVoice({ spells: SPELLS, onSpell: (l, second) => heard(l, second), onSaid: m => { if (menu.screen === 'prac' && menu.teaching) menu.taught(m); else if (menu.screen === 'prac') menu.heard({ ...m, ok: m.type === 'heard' }); else if (m.type === 'said' && playing && castMode !== 'open' && !me.down) message(m.label && m.sure > .3 ? `Was that “${SPELL_INFO[SPELL[m.label].i].name || m.label}”? Say it again` : 'I did not catch that', 1.6); } }); go.textContent = 'Loading'; mark('scripts');
+const audio = createAudio(), voice = createVoice({ spells: SPELLS, onSpell: (l, second) => heard(l, second), onSaid: m => { if (menu.screen === 'prac' && menu.teaching) menu.taught(m); else if (menu.screen === 'prac') menu.heard({ ...m, ok: m.type === 'heard' }); else if (playing && !me.down && !getToKnow(m) && m.type === 'said' && castMode !== 'open') message(m.label && m.sure > .3 ? `Was that “${SPELL_INFO[SPELL[m.label].i].name || m.label}”? Say it again` : 'I did not catch that', 1.6); } }); go.textContent = 'Loading'; mark('scripts');
 const world = await createWorld({ renderer, camera, quality: perf.quality, mobile: TOUCH }); mark('world'); go.textContent = 'Loading 50%';
 const mapRoot = new THREE.Group(), before = new Set(world.scene.children), map = Q.has('nomap') ? null : await createMap({ world, renderer, camera, quality: perf.quality, mobile: TOUCH }); for (const o of [...world.scene.children]) if (!before.has(o)) mapRoot.add(o); mapRoot.matrixAutoUpdate = false; world.scene.add(mapRoot); mark('map'); go.textContent = 'Loading 75%';
 const avatars = await createAvatars({ renderer, envMap: world.envMap, sunDir: world.sunDir, sunColor: world.sunColor }); avatars.lights = world.lights; mark('wizard'); go.textContent = 'Loading 85%';
@@ -68,6 +68,13 @@ let holding = false, listenAmt = 0, casts = 0, playing = false, entered = false,
 // Any two spells are 2.5 s apart, and every spell has its own rest on top. One spoken just before it is ready is kept and goes off the moment it can.
 let gapAt = 0, queued = null; const readyAt = Object.fromEntries(SPELL_INFO.map(s => [s.id, 0]));
 G.readyAll = () => { for (const k in readyAt) readyAt[k] = 0; gapAt = 0; queued = null; };
+// The book gets to know its reader. Unsure, and the same word comes again within a few seconds: that settles it. It counts, and the way it was said is remembered
+let unsure = null; function getToKnow(m) {
+  const now = performance.now(), before = unsure && now - unsure.at < 9000 ? unsure : null; unsure = null;
+  if (m.type === 'heard') { if (before?.label === m.label) menu.remember(m.label, before.ways); return false; }
+  if (!m.label || m.d > .54 || m.gap < .035) return false; const same = before?.label === m.label;
+  if (same && castMode !== 'open') { menu.remember(m.label, [...before.ways, ...m.ways]); heard(m.label); return true; } unsure = { label: m.label, ways: m.ways || [], at: now }; return false;
+}
 function heard(label, second = null) {
   if (menu.screen === 'prac' || !playing || !SPELL[label]) return; if (me.down || !match.canCast()) return; if (me.frozen > 0) return message('You are frozen', 1.2); if (me.muted > 0) return message('You are silenced', 1.2);
   if (second && SPELL[second] && readyAt[label] - time > 1.1 && readyAt[second] <= time) { label = second; second = null; }   // it sounded like two spells, and only one of them is ready: that one
@@ -249,7 +256,7 @@ async function firstDrawSlow(pairs, from, to) {
 }
 // Every mesh is really drawn once, even those that start empty: Windows builds the last piece of a shader only at its first draw, and that must not happen in a fight. A tiny off-screen picture is enough
 const warmRT = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 4 });
-window.__game = { G, me, combat, bodies, match, test, playtest, touch, net, players, avatars, menu, self, look, enter, world, map, solid, view, post, player, spells, audio, voice, camera, renderer, perf, progress, simulate, draw, heard, readyAt, reset, set playing(v) { playing = v; }, hold(v) { playing = true; hold(v); playing = false; }, setPlaying, get time() { return time; } };
+window.__game = { said: m => voice.said?.(m), G, me, combat, bodies, match, test, playtest, touch, net, players, avatars, menu, self, look, enter, world, map, solid, view, post, player, spells, audio, voice, camera, renderer, perf, progress, simulate, draw, heard, readyAt, reset, set playing(v) { playing = v; }, hold(v) { playing = true; hold(v); playing = false; }, setPlaying, get time() { return time; } };
 go.textContent = 'Loading 95%'; if (perf.soft) { $('softnote').hidden = false; document.documentElement.classList.add('slow'); }
 // First visit: every shader takes the driver a moment, so the menu only waits for the field and the wizards. The buildings follow right behind it
 const mapReady = (async () => { mapRoot.visible = false; const fx = [spells.particles.mesh, ...spells.meshes, ...G.crystals.meshes, mapRoot]; for (const m of fx) world.scene.remove(m); await warm([[world.scene, camera]]); for (const m of fx) world.scene.add(m); return async () => { await warmSlow([[mapRoot, camera]], .02, .3); mapRoot.visible = true; mark('land'); }; })(), showMap = await mapReady;

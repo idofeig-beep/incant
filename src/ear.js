@@ -17,7 +17,7 @@ export function createEar({ recognizer, spells, rate = 48000, emit }) {
     const r = best(); let max = r.max * e.bar; if (e.mode === 'open') max *= .88; let ok = !!r.label && r.d < max && !(r.d2 - r.d < .035 && r.d > .16);
     if (e.mode === 'open' && (r.tail || spoke > 1.7 || lead < .18)) ok = false;   // when the mic is always open, a spell has to stand on its own
     if (own < (e.mode === 'open' ? .1 : .045)) ok = false;   // the speakers, somebody else or a bump on the desk: not you. Easy to pass while the button is held, because then you mean it
-    const close = r.d2 - r.d < .12 ? r.second : null; emit({ type: ok ? 'heard' : 'said', label: r.label, second: close, sure: 1 - Math.min(1, r.d / .8), d: r.d, ok, press, ways: lanes.map(l => M.spell(l.h)) }); said = true; return ok;
+    const close = r.d2 - r.d < .12 ? r.second : null; emit({ type: ok ? 'heard' : 'said', label: r.label, second: close, sure: 1 - Math.min(1, r.d / .8), d: r.d, gap: r.d2 - r.d, ok, press, ways: lanes.map(l => M.spell(l.h)) }); said = true; return ok;
   }
   // a = cleaned microphone, b = untouched microphone, both `rate` samples a second
   function feed(a, b) {
