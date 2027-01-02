@@ -5135,9 +5135,9 @@ function flatten( array, nBlocks, blockSize ) {
 
 function arraysEqual( a, b ) {
 
-	if ( a.length !== b.length ) return false;
+	if ( a.length < b.length ) return false;
 
-	for ( let i = 0, l = a.length; i < l; i ++ ) {
+	for ( let i = 0, l = b.length; i < l; i ++ ) {
 
 		if ( a[ i ] !== b[ i ] ) return false;
 
@@ -5184,6 +5184,17 @@ function allocTexUnits( textures, n ) {
 
 // Note: Defining these methods externally, because they come in a bunch
 // and this way their names minify.
+
+// Incant: an array is sent only when something in it changed (the original sends it every time)
+function sameArray( u, d ) {
+
+	let c = u.sent; const n = d.length;
+	if ( c === undefined || c.length !== n ) { c = u.sent = new Float32Array( n ); c.set( d ); return false; }
+	let i = 0; while ( i < n && c[ i ] === d[ i ] ) i ++;
+	if ( i === n ) return true;
+	c.set( d ); return false;
+
+}
 
 // Single scalar
 
@@ -5728,7 +5739,7 @@ function setValueV2fArray( gl, v ) {
 
 	const data = flatten( v, this.size, 2 );
 
-	gl.uniform2fv( this.addr, data );
+	if ( ! sameArray( this, data ) ) gl.uniform2fv( this.addr, data );
 
 }
 
@@ -5736,7 +5747,7 @@ function setValueV3fArray( gl, v ) {
 
 	const data = flatten( v, this.size, 3 );
 
-	gl.uniform3fv( this.addr, data );
+	if ( ! sameArray( this, data ) ) gl.uniform3fv( this.addr, data );
 
 }
 
@@ -5744,7 +5755,7 @@ function setValueV4fArray( gl, v ) {
 
 	const data = flatten( v, this.size, 4 );
 
-	gl.uniform4fv( this.addr, data );
+	if ( ! sameArray( this, data ) ) gl.uniform4fv( this.addr, data );
 
 }
 
@@ -5754,7 +5765,7 @@ function setValueM2Array( gl, v ) {
 
 	const data = flatten( v, this.size, 4 );
 
-	gl.uniformMatrix2fv( this.addr, false, data );
+	if ( ! sameArray( this, data ) ) gl.uniformMatrix2fv( this.addr, false, data );
 
 }
 
@@ -5762,7 +5773,7 @@ function setValueM3Array( gl, v ) {
 
 	const data = flatten( v, this.size, 9 );
 
-	gl.uniformMatrix3fv( this.addr, false, data );
+	if ( ! sameArray( this, data ) ) gl.uniformMatrix3fv( this.addr, false, data );
 
 }
 
@@ -5770,7 +5781,7 @@ function setValueM4Array( gl, v ) {
 
 	const data = flatten( v, this.size, 16 );
 
-	gl.uniformMatrix4fv( this.addr, false, data );
+	if ( ! sameArray( this, data ) ) gl.uniformMatrix4fv( this.addr, false, data );
 
 }
 
@@ -6003,7 +6014,7 @@ class SingleUniform {
 
 		this.id = id;
 		this.addr = addr;
-		this.cache = [];
+		this.cache = new Float64Array( 16 );
 		this.type = activeInfo.type;
 		this.setValue = getSingularSetter( activeInfo.type );
 
@@ -9451,6 +9462,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 	}
 
+	let _skinDepthMaterial;
 	function getDepthMaterial( object, material, light, type ) {
 
 		let result = null;
@@ -9463,7 +9475,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		} else {
 
-			result = ( light.isPointLight === true ) ? _distanceMaterial : _depthMaterial;
+			result = ( light.isPointLight === true ) ? _distanceMaterial : object.isSkinnedMesh === true ? ( _skinDepthMaterial ??= _depthMaterial.clone() ) : _depthMaterial; // Incant: one each, or the program is looked up again at every switch
 
 			if ( ( renderer.localClippingEnabled && material.clipShadows === true && Array.isArray( material.clippingPlanes ) && material.clippingPlanes.length !== 0 ) ||
 				( material.displacementMap && material.displacementScale !== 0 ) ||
