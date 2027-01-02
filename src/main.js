@@ -198,6 +198,9 @@ const shadeAt = b => { b.shadeT = (b.shadeT || 0) - 1; if (b.shadeT <= 0) { b.sh
 
 const baseTune = { env: 1, sun: 1 }; let netT = 0, flyK = 0; const fwd = new THREE.Vector3(), look3 = new THREE.Vector3(), rest = new Float32Array(14), left = new Float32Array(14), vs = { time: 0, mainCamera: camera, speed: 0, bob: 0, lookX: 0, lookY: 0, onGround: true, landing: 0, listening: 0, mic: 0, frozen: 0, channel: 0 }, ps = { time: 0, dt: 0, shock: 0, flash: 0, listen: 0, exposure: 1 };
 const flagsOf = b => (b.onGround ? F.GROUND : 0) | (b === me && (holding || (castMode === 'open' && voice.level > .25)) ? F.LISTEN : 0) | (b.frozen > 0 ? F.FROZEN : 0) | (b.muted > 0 ? F.MUTE : 0) | (b.cloaked > 0 ? F.CLOAK : 0) | (b.shown > 0 ? F.SHOWN : 0) | (b.shield > 0 ? F.SHIELD : 0) | (b.fly > 0 ? F.FLY : 0) | (b.down ? F.DOWN : 0) | (b.channel ? F.CHANNEL : 0) | (b.copy ? F.COPY : 0);
+// hidden spare parts (spells waiting for their turn) need no positions worked out
+world.scene.updateMatrixWorld = function (force) { if (this.matrixWorldNeedsUpdate) force = true; this.matrixWorldNeedsUpdate = false; const C = this.children; for (let i = 0; i < C.length; i++) { const o = C[i]; if (o.visible || o.children.length) o.updateMatrixWorld(force); } };
+let castT = 1;   // the small shadow of hands and book, 120 times a second at most
 function simulate(dt) {
   // the hour comes from the real clock, so everyone in a lobby shares the same sky. One full day is 12 minutes.
   if (cycling) { world.timeOfDay = (Date.now() / 720000 + .18) % 1; if (avatars.tune) avatars.tune.amb = .12 + .88 * world.envIntensity; }
@@ -223,7 +226,7 @@ let mcx = 0, mcd = 3.6; const mp = new THREE.Vector3(); function menuCamera(dt) 
 }
 function stageCamera(dt) { const c = match.stageCam, a = Math.sin(time * .2) * .5, at = match.stagePos.get(me.id); camera.position.set(c.x + a, c.y + Math.sin(time * .37) * .05, c.z); camera.fov = innerWidth < innerHeight ? 62 : 44; camera.updateProjectionMatrix(); camera.lookAt(match.stageLook); camera.updateMatrixWorld(); self.group.visible = !!at; if (at) { self.group.position.set(at.x, at.y, at.z); selfSt.yaw = at.yaw; selfSt.talk = voice.level; self.emote?.(at.mood); self.update(dt, selfSt); match.myTag.position.set(at.x, (self.top?.() ?? at.y + 2.3) + .16, at.z); } }
 function draw(dt) {
-  renderer.info.reset(); perf.begin(); post.begin(); if (view.scene.visible) { gl.depthRange(0, .05); renderer.render(view.scene, view.camera); } gl.depthRange(.05, 1); renderer.render(world.scene, camera); if (view.fxScene.visible) { gl.depthRange(0, .05); renderer.render(view.fxScene, view.camera); } gl.depthRange(0, 1);
+  renderer.info.reset(); perf.begin(); post.begin(); if (view.scene.visible) { renderer.shadowMap.autoUpdate = !allReady; if ((castT += dt) > 1 / 126) { castT = 0; renderer.shadowMap.needsUpdate = true; } gl.depthRange(0, .05); renderer.render(view.scene, view.camera); } gl.depthRange(.05, 1); renderer.render(world.scene, camera); if (view.fxScene.visible) { gl.depthRange(0, .05); renderer.render(view.fxScene, view.camera); } gl.depthRange(0, 1);
   ps.time = time; ps.dt = dt; ps.shock = spells.shock; ps.flash = world.flash * .5; ps.gloom = spells.gloom || 0; ps.exposure = 1 - .6 * ps.gloom; ps.listen = listenAmt; ps.ghost = player.ghost ? Math.min(1, me.downT) : 0; post.render(ps); perf.end();
 }
 let stillTo = 0, drew = false;   // while loading, a slow computer paints the menu only now and then, so the loading gets most of its time

@@ -164,13 +164,14 @@ export async function createWorld({ renderer, camera, quality = 2, mobile = fals
       if (world.cycling) cycle.apply(world.timeOfDay, skies);
       shared.uTime.value = time; shared.uFlash.value = world.flash; for (let i = 0; i < 4; i++) { const l = lights[i], c = l.color; shared.uLPos.value[i].set(l.pos.x, l.pos.y, l.pos.z, c.r + c.g + c.b > .001 ? l.radius : 0); }
       for (const q of heals) if (q.w > 0) { q.w -= dt; sim.burn(q.x, q.y, q.z, -Math.min(1, dt * 1.1), Math.min(1, 1.2 - q.w * .7)); }
-      sim.step(dt, pos, vel, onGround);
+      // the grass answers 120 times a second at most: on a fast screen every second frame would only repeat the last
+      simT += dt; if (simT > 1 / 126) { sim.step(simT, pos, vel, onGround); simT = 0; }
       camera.updateMatrixWorld(); const e = camera.matrixWorld.elements; shared.uCam.value.set(e[12], e[13], e[14]); inv.copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
       renderer.getDrawingBufferSize(tmp2); motes.material.uniforms.uPx.value = tmp2.y * camera.projectionMatrix.elements[5] * .5; grass.update(camera);
     },
     setQuality(q) { grass.setQuality(q); if (mobile) { sim.alloc(q < 2 ? 256 : 384); mg.setDrawRange(0, [60, 90, 140, 140][q]); } else { sim.alloc(q === 0 ? 512 : q === 1 ? 768 : 1024); mg.setDrawRange(0, [120, 240, 420, 420][q]); } },
   };
   const cycle = createCycle({ shared, skyU, world, moon });
-  const tmp2 = new THREE.Vector2(); if (quality < 2) world.setQuality(quality);
+  let simT = 0; const tmp2 = new THREE.Vector2(); if (quality < 2) world.setQuality(quality);
   return world;
 }

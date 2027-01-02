@@ -240,7 +240,7 @@ export function createGrass({ scene, shared, height, quality, C, mobile }) {
         sphere.center.set(mx, height(mx, mz) + .4, mz); sphere.radius = diag + .8 + s * .04; if (!frustum.intersectsSphere(sphere)) continue;
         if (c >= MT && d >= order[c - 1]) continue;
         let k = c < MT ? c++ : c - 1; // insertion, nearest first
-        while (k > 0 && order[k - 1] > d) { order[k] = order[k - 1]; T.copyWithin(k * 4, k * 4 - 4, k * 4); k--; }
+        while (k > 0 && order[k - 1] > d) { order[k] = order[k - 1]; const q = k * 4; T[q] = T[q - 4]; T[q + 1] = T[q - 3]; k--; }
         order[k] = d; T[k * 4] = x; T[k * 4 + 1] = z;
       }
       const per = L.n * L.n; L.geo.instanceCount = c * per; stats.tiles[li] = c;

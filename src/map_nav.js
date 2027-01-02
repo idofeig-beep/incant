@@ -22,8 +22,8 @@ export function createNav({ phys, height, WL, slots = 10, baked = null }) {
     dirty(x, z, r) { const i0 = Math.max(0, Math.floor((x - r + O) / C)), i1 = Math.min(N - 1, Math.floor((x + r + O) / C)), j0 = Math.max(0, Math.floor((z - r + O) / C)), j1 = Math.min(N - 1, Math.floor((z + r + O) / C)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) todo.push(j * N + i); },
     // whole again, or a saved ruin: start from the whole map and look again only where something is missing
     retest(gone) { cost.set(base); todo.length = 0; for (const t of T) if (t.on) t.want = true; for (const p of gone || []) this.dirty(p[0], p[2], 3.5); },
-    update() { // never more than a slice of a millisecond: a few cells to look at again, then some of the field
-      const t0 = performance.now(); if (todo.length) { let n = 0; while (todo.length && n < 400) { for (let q = 0; q < 12 && todo.length; q++, n++) { const k = todo.pop(); test(k % N, k / N | 0); } if (performance.now() - t0 > .25) return; } if (todo.length) return; for (const t of T) if (t.on) t.want = true; }
-      for (let it = 0; it < 12; it++) { if (!cur) { if (!warm) begin(first); else { let n = 0; for (; n < slots; n++) { const t = T[(turn + n) % slots]; if (t.on && t.want) { turn = (turn + n + 1) % slots; begin(t); break; } } } if (!cur) return; } work(260); if (performance.now() - t0 > .28) return; } },
+    update(dt = .016) { const slice = Math.max(.09, Math.min(.28, dt * 17)); // never more than a slice of a millisecond: a few cells to look at again, then some of the field
+      const t0 = performance.now(); if (todo.length) { let n = 0; while (todo.length && n < 400) { for (let q = 0; q < 12 && todo.length; q++, n++) { const k = todo.pop(); test(k % N, k / N | 0); } if (performance.now() - t0 > slice) return; } if (todo.length) return; for (const t of T) if (t.on) t.want = true; }
+      for (let it = 0; it < 24; it++) { if (!cur) { if (!warm) begin(first); else { let n = 0; for (; n < slots; n++) { const t = T[(turn + n) % slots]; if (t.on && t.want) { turn = (turn + n + 1) % slots; begin(t); break; } } } if (!cur) return; } work(130); if (performance.now() - t0 > slice) return; } },
   };
 }
