@@ -19,7 +19,7 @@ export function createBodies(G) {
   // the copy repeats a spell a blink later, at the same target. Healing goes to its maker
   function copyCast(b, kind, A) {
     const c = ownCopy(b); if (!c || c.down || c.frozen > 0 || c.muted > 0 || kind === 'copy' || kind === 'arise') return; spells.after(.12, () => { if (c.down || !players.get(c.id) || b.down) return; const S = SPELL[kind]; let a = { ...A }; c.yaw = Math.atan2(c.pos.x - A.x, c.pos.z - A.z); c.pitch = b.pitch; c.face = 1;
-      if (kind === 'heal') a.t = b; else if (S.aim === 'self' || a.t === c) a.t = null; if (kind === 'cloak') a.t = c; if (kind === 'link' && a.t === null) return; if (kind === 'stonewall' || kind === 'blink') { c.yaw = b === me ? G.player.yaw : b.yaw; a = null; c.aimAt = { x: c.pos.x + A.lx * 20, y: c.pos.y + 1.6 + A.ly * 20, z: c.pos.z + A.lz * 20 }; }
+      if (kind === 'heal') a.t = b; else if (S.aim === 'self' || a.t === c) a.t = null; if (kind === 'cloak') a.t = c; if (kind === 'link' && a.t === null) return; if (kind === 'blink') { c.yaw = b === me ? G.player.yaw : b.yaw; a = null; c.aimAt = { x: c.pos.x + A.lx * 20, y: c.pos.y + 1.6 + A.ly * 20, z: c.pos.z + A.lz * 20 }; }
       spells.cast(c, kind, a); c.aimAt = null; });
   }
 
@@ -49,7 +49,7 @@ export function createBodies(G) {
     if (f && m.sees) { if (m.eye !== f || G.now() - m.eyeAt > 1.2) { m.eye = f; b.next = Math.max(b.next, R(.7, 1.5)); } m.eyeAt = G.now(); }
     if (b.next > 0 || b.muted > 0 || !G.match?.live?.()) return; b.next = .25;
     if (b.hp < 50 && can(b, 'heal') && (!m.sees || Math.random() < .3)) return fire(b, 'heal', self(b)); const hurtMate = players.list.find(c => c !== b && !c.copy && !c.down && !players.foes(b, c) && c.team && c.hp < 50 && c.pos.distanceTo(b.pos) < 25 && see(b, c)); if (hurtMate && can(b, 'heal') && Math.random() < .4) return fire(b, 'heal', { ...self(b), t: hurtMate });
-    if (!f || !m.sees || d > 62) return; if (b.calm < .6 && can(b, 'shield') && Math.random() < .6) return fire(b, 'shield', self(b)); if (b.calm < .5 && d < 9 && can(b, 'stonewall') && Math.random() < .4) return fire(b, 'stonewall', point(b, f, 0)); if (b.calm < .4 && can(b, 'blink') && Math.random() < .3) { const a = b.yaw + (Math.random() < .5 ? 1.6 : -1.6); return fire(b, 'blink', null, { x: b.pos.x - Math.sin(a) * 20, y: b.pos.y + 2, z: b.pos.z - Math.cos(a) * 20 }); }
+    if (!f || !m.sees || d > 62) return; if (b.calm < .6 && can(b, 'shield') && Math.random() < .6) return fire(b, 'shield', self(b)); if (b.calm < .4 && can(b, 'blink') && Math.random() < .3) { const a = b.yaw + (Math.random() < .5 ? 1.6 : -1.6); return fire(b, 'blink', null, { x: b.pos.x - Math.sin(a) * 20, y: b.pos.y + 2, z: b.pos.z - Math.cos(a) * 20 }); }
     const pool = ['fire', 'fire', 'lightning', 'lightning', 'freeze', 'meteor']; if (f.frozen > 0 || f.kind === 'monster') pool.push('meteor', 'meteor', 'meteor'); if (f.kind === 'crystal') { pool.length = 0; pool.push('fire', 'fire', 'lightning', 'meteor'); } else if (f.kind !== 'monster' && Math.random() < .22) { pool.length = 0; pool.push('silence', 'copy', 'cloak', 'link'); } const k = pool[Math.random() * pool.length | 0]; if (!can(b, k) || (k === 'silence' && f.copy)) { b.next = .12; return; }
     fire(b, k, SPELL[k].aim === 'foe' || k === 'link' ? point(b, f, k) : self(b));
   }

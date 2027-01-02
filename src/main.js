@@ -5,7 +5,6 @@ import { createPost } from './post.js';
 import { createView } from './view.js';
 import { createPlayer } from './player.js';
 import { createSolid } from './solid.js';
-import { createWalls } from './walls.js';
 import { createSpells } from './spells.js';
 import { createAudio } from './audio.js';
 import { createVoice } from './voice.js';
@@ -46,13 +45,13 @@ const avatars = await createAvatars({ renderer, envMap: world.envMap, sunDir: wo
 const view = { ready: false, scene: new THREE.Scene(), fxScene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(50, 1, .01, 10), palm: new THREE.Object3D(), light: { pos: new THREE.Vector3(), color: new THREE.Color() }, bookGlow: {}, update() { }, cast() { }, setRest() { }, castPoint(c, o) { return o.set(.25, -.2, -.8).applyMatrix4(c.matrixWorld); } };   // stands in until the real hands arrive
 const post = createPost({ renderer, quality: perf.quality, mobile: TOUCH });
 const net = createNet({ local: Q.has('local') }), players = createPlayers({ world, avatars, audio, net, camera }), me = players.me = players.body(net.me, { own: true, name: 'You' });
-const walls = createWalls({ world, onRise: (...a) => wallFx(0, ...a), onBreak: (...a) => wallFx(1, ...a) }), solid = createSolid({ world, map, walls }); solid.walls = walls; players.solid = solid;
+const solid = createSolid({ world, map }); players.solid = solid;
 const hitK = {}, floorKind = () => { if (!map) return 'grass'; if (player.wet > .12) return 'water'; const p = me.pos; return p.y - world.height(p.x, p.z) > .06 || map.ray(p.x, p.y + .6, p.z, 0, -1, 0, .75, hitK) >= 0 ? (map.ray(p.x, p.y + .6, p.z, 0, -1, 0, .9, hitK) >= 0 ? (hitK.kind === 'wood' || hitK.kind === 'thatch' || hitK.kind === 'hay' ? 'wood' : 'stone') : 'grass') : 'grass'; };
 const player = createPlayer({ camera, world, me, onStep: (k, land) => { if (!audio.ready) return; const g = floorKind(); if (g === 'water') { map.splash(me.pos.x, me.pos.z, land ? .7 : .22); audio.step('grass', k * .4, land); } else audio.step(g, k, land); } }); player.solid = solid; player.map = map;
 const sunYaw = Math.atan2(-world.sunDir.x, -world.sunDir.z); player.yaw = sunYaw + .42;   // face the sun, a little to one side: the best first look
 
 // ---- everything the parts need to know about each other
-const G = { world, map, solid, walls, net, players, player, avatars, audio, view, camera, message, playing: () => playing, now: () => time };
+const G = { world, map, solid, net, players, player, avatars, audio, view, camera, message, playing: () => playing, now: () => time };
 G.shadeAt = b => map ? shadeAt(b) : 1; G.spells = createSpells(G); const spells = G.spells; G.combat = createCombat(G); const combat = G.combat; G.bodies = createBodies(G); const bodies = G.bodies; G.copies = bodies;
 G.crystals = solid.crystals = createCrystals(G); const progress = G.progress = createProgress(store); G.match = createMatch(G); const match = G.match, test = createTest(G); G.horde = createHorde(G, null);
 match.hitFlagAt = null; const wireHorde = () => { const F0 = map?.spawns.flag || { x: 25, z: 17 }; G.horde.flag = { x: F0.x, z: F0.z, y: world.height(F0.x, F0.z) }; G.horde.onFlag = d => match.hitFlag(d); G.horde.onKill = (b, by) => { const k = players.get(by), root = k ? (k.copy ? k.of : k.id) : by; if (root === me.id) match.stats.kills++; else if (root) net.to(String(root).split(':')[0], { k: 'mk', b: root }); }; }; wireHorde();
@@ -93,7 +92,6 @@ const micHelp = () => (voice.mic === 'denied' ? 'The microphone is blocked. Allo
 addEventListener('mousedown', e => { if (playing && e.button === 0) hold(true); else if (menu.screen === 'prac' && e.button === 0 && !e.target.closest('input,select,button')) hold(true); else if (entered && !playing && menu.screen === 'enter') lock(); }); addEventListener('mouseup', e => { if (e.button === 0) hold(false); }); addEventListener('blur', () => { hold(false); talking = false; applyChat(); }); addEventListener('contextmenu', e => e.preventDefault());
 $('bHold').addEventListener('pointerdown', e => { e.preventDefault(); hold(true); }); addEventListener('pointerup', () => { if (menu.screen === 'prac') hold(false); });
 addEventListener('mousemove', e => { if (playing && Math.abs(e.movementX) < 400 && Math.abs(e.movementY) < 400) player.look(e.movementX, e.movementY); });
-const KEYS = Object.fromEntries(['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal', 'BracketLeft', 'BracketRight'].map((k, i) => [k, SPELL_INFO[i].id]));
 // the pages: wheel down or 2 is one on, wheel up or 1 is one back
 const page = d => { if (view.flip?.(d) && audio.ready) audio.play('page', { gain: audio.MIX.page * .8, rate: 1.15, vary: .12 }); };
 let wheel = 0, wheelAt = 0; addEventListener('wheel', e => { if (!playing) return; e.preventDefault(); const n = performance.now(), d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1); if (n - wheelAt > 250 || d * wheel < 0) wheel = 0; wheelAt = n; wheel += d; if (Math.abs(wheel) >= 50) { page(Math.sign(wheel)); wheel = 0; } }, { passive: false });
@@ -124,7 +122,7 @@ const reset = (mode = 'free', o = {}) => { test.stop(); match.stop(); spells.cle
 let lookT = 0; const shareLook = ms => { clearTimeout(lookT); lookT = setTimeout(() => net.setProfile(net.profile), ms); };
 const menu = createMenu({ store, net, avatars, look, progress, touch: TOUCH, bots: () => test.on ? test.casters() : null, actions: {
   quick: async (mode, size) => { audio.ctx.resume(); await mic(); menu.search(true); net.quick(mode, size); }, cancelQuick: () => { net.cancelQuick(); net.leave(); menu.search(false); menu.note(''); },
-  playtest, solo: (mode, size, fill) => { net.cancelQuick(); net.leave(); reset(mode, { fill, size }); enter(); }, create: async o => { await mic(); net.create(o); }, join: async (id, host) => { await mic(); menu.note('Joining…'); const e = await net.join(id, host); if (e) menu.note(e === 'cancelled' ? '' : e); },
+  playtest, solo: (mode, size, fill) => { net.cancelQuick(); net.leave(); reset(mode, { fill, size }); enter(); }, create: async o => { audio.ctx.resume(); await mic(); net.create(o); }, join: async (id, host) => { await mic(); menu.note('Joining…'); const e = await net.join(id, host); if (e) menu.note(e === 'cancelled' ? '' : e); },
   resume: () => lock(), leave: () => { entered = false; net.cancelQuick(); net.leave(); reset(); menu.search(false); menu.go('home'); }, screen: () => { }, turn: d => { selfTurn += d; }, back: () => match.back(),
   look: tryOn => { self.setLook(look); view.setLook?.(look); if (tryOn) return; store.set('look', JSON.stringify(look)); net.profile.look = { ...look }; shareLook(200); }, name: v => { const n = clean(v, 16); store.set('name', n); net.profile.name = n; shareLook(400); },
   learn: w => voice.learn(w), practice: async on => { if (on) { audio.ctx.resume(); menu.how(castMode, voice.mic); if (voice.mic === 'off') { await voice.startMic(audio.ctx); } menu.how(castMode, voice.mic); if (!voice.ready) $('how').textContent = 'Still learning to hear you, one moment…'; listening(false); } else { holding && hold(false); voice.listen(false); } }, volume: p => { const b = players.get(p.id); if (b) { b.vol = p.vol; b.off = p.muted; } }, levelUp: () => audio.play('level', { gain: audio.MIX.level }) } });
@@ -136,15 +134,17 @@ const tv = new THREE.Vector3(), tv2 = new THREE.Vector3(), tv3 = new THREE.Vecto
 const bodyOf = (p, n) => players.get(n ? p.id + ':' + (n | 0) : p.id), addPeer = p => { const b = players.add(p.id, { name: p.name, look: p.look ? safeLook(p.look, avatars) : null }); b.vol = p.vol; b.off = p.muted; const A = p.actors?.get(0); if (A) b.buf = A.buf; if (p.stream && !b.voice) b.voice = audio.voice(p.stream); return b; };
 Object.assign(net.on, {
   lobbies: () => menu.lobbies(), relay: () => menu.lobbies(), search: s => { if (!s) menu.search(false); },
-  lobby: L => { reset(L.mode, { fill: L.fill, size: L.size }); if (!entered) enter(); setTimeout(() => { if (net.lobby === L && playing && net.peers.size === 0) message(L.private ? `Your private lobby is open. Code ${L.id}` : `Your lobby is open. Code ${L.id}`, 7); }, 900); },
-  join: p => { addPeer(p); if (net.isHost()) { net.to(p.id, { k: 'map', s: map ? map.state() : '' }); match.sync(p.id); } bodies.tell(p.id); if (me.down) net.to(p.id, { k: 'die', p: me.soul.toArray(), b: null }); match.joined(); if (menu.tab) menu.people(); },
-  leave: p => { for (const b of [...players.list]) if (b.owner === p.id) players.remove(b.id); match.joined(); if (menu.tab) menu.people(); }, host: mine => { if (mine) { for (const b of G.horde.list) b.own = true; match.joined(); } },
-  profile: p => { const b = players.get(p.id); if (b) { b.name = p.name; if (p.look) b.look = safeLook(p.look, avatars); players.rename(b); } if (menu.tab) menu.people(); if (playing && !p.greeted) { p.greeted = true; match.feed(`${p.name} is here`); } },
+  room: () => menu.room(),
+  lobby: L => { if (!L.started) { entered = false; reset(); menu.note(''); menu.show(true); menu.go('room'); return; } if (menu.screen === 'room') menu.go('home'); reset(L.mode, { fill: L.fill, size: L.size }); if (!entered) enter(); setTimeout(() => { if (net.lobby === L && playing && net.peers.size === 0) message(L.private ? `Your private lobby is open. Code ${L.id}` : `Your lobby is open. Code ${L.id}`, 7); }, 900); },
+  join: p => { addPeer(p); menu.room(); net.tellPlan(p.id); if (net.isHost() && net.lobby.started) { net.to(p.id, { k: 'map', s: map ? map.state() : '' }); match.sync(p.id); } bodies.tell(p.id); if (me.down) net.to(p.id, { k: 'die', p: me.soul.toArray(), b: null }); match.joined(); if (menu.tab) menu.people(); },
+  leave: p => { for (const b of [...players.list]) if (b.owner === p.id) players.remove(b.id); match.joined(); menu.room(); if (menu.tab) menu.people(); }, host: mine => { menu.room(); if (mine) { for (const b of G.horde.list) b.own = true; match.joined(); } },
+  profile: p => { menu.room(); const b = players.get(p.id); if (b) { b.name = p.name; if (p.look) b.look = safeLook(p.look, avatars); players.rename(b); } if (menu.tab) menu.people(); if (playing && !p.greeted) { p.greeted = true; match.feed(`${p.name} is here`); } },
   dropped: (p, why) => { if (playing) match.feed(why === 'could not connect' ? 'A player could not connect to you' : `${p.name} left`); }, voice: p => { const o = players.get(p.id); if (o && !o.voice) o.voice = audio.voice(p.stream); },
   state: (p, a) => { const b = bodyOf(p, a.i); if (b && !b.own) b.buf = a.buf; }, horde: (p, d) => G.horde.net(d),
   event: (p, m) => {
     const o = players.get(p.id); if (!o) return; const k = m.k, n = Number.isInteger(m.o) && m.o > 0 && m.o < 17 ? m.o : 0, b = bodyOf(p, n), isHost = p.id === net.lobby?.host;
     // rules and bookkeeping first: these are never dropped
+    if (k === 'go' || k === 'room') { if (isHost) net.plan(m); return; }
     if (k === 'ms') { if (isHost) match.read(m); return; } if (k === 'wiped') { if (isHost) match.wipe(m.t === 2 ? 2 : 1); return; } if (k === 'wave') { if (isHost) match.waveStarts(Math.min(99, m.w | 0)); return; } if (k === 'calm') { if (isHost) message(`Wave ${m.w | 0} is over. Breathe`, 3); return; } if (k === 'mk') { if (isHost) match.stats.kills++; return; }
     if (k === 'map') { if (isHost && typeof m.s === 'string' && m.s.length < 80000) map?.load(m.s); return; } if (k === 'mh' || k === 'ma' || k === 'orb') { G.horde.event(m, p.id); return; }
     if (k === 'ch') { if (net.isHost()) match.hitCrystal(m.t === 2 ? 2 : 1, +m.d || 0); return; }
@@ -157,8 +157,8 @@ Object.assign(net.on, {
     if (k === 'pass') { const t = players.get(m.t); if (t?.own && !t.down) combat.hurt(t, Math.max(0, Math.min(45, +m.d || 0)), { kind: m.s in MAXD ? m.s : 'fire', by: typeof m.b === 'string' ? m.b : p.id, shared: true }); return; }
     if (o.tokens < 1) return; o.tokens--; const near = (a, d) => Math.hypot(a[0] - b.pos.x, a[2] - b.pos.z) < d, V = {};
     if (k === 'hit') { if (v3(m.p)) spells.hit(String(m.i).slice(0, 20), tv.set(...m.p)); return; }
-    if (k === 'dmg') { o.tokens += .5; const ok = a => Array.isArray(a) && a.length <= 340; if (ok(m.d) && ok(m.w) && v3(m.p) && m.d.every((x, i) => Number.isFinite(x) && (i % 2 === 0 || x <= 900))) spells.broken(m); return; }
-    if (k === 'cast') { if (!SPELL[m.s]) return; } else if (k === 'ball') { if (!v3(m.p) || !v3(m.v, 45) || !near(m.p, 12)) return; V.p = tv.set(...m.p); V.v = tv2.set(...m.v); m.i = String(m.i).slice(0, 20); } else if (k === 'bolt' || k === 'met') { if (!v3(m.p) || !near(m.p, 80)) return; V.p = tv.set(...m.p); } else if (k === 'wal') { if (!v3(m.p) || !near(m.p, 20)) return; V.p = tv.set(...m.p); m.i = String(m.i).slice(0, 20); } else if (k === 'blk') { if (!v3(m.a) || !v3(m.p)) return; V.a = tv3.set(...m.a); V.p = tv.set(...m.p); } else if (!['heal', 'ris', 'lnk', 'clk', 'sil', 'sh'].includes(k)) return;
+    if (k === 'dmg') { o.tokens += .5; const ok = a => Array.isArray(a) && a.length <= 340; if (ok(m.d) && v3(m.p) && m.d.every((x, i) => Number.isFinite(x) && (i % 2 === 0 || x <= 900))) spells.broken(m); return; }
+    if (k === 'cast') { if (!SPELL[m.s]) return; } else if (k === 'ball') { if (!v3(m.p) || !v3(m.v, 45) || !near(m.p, 12)) return; V.p = tv.set(...m.p); V.v = tv2.set(...m.v); m.i = String(m.i).slice(0, 20); } else if (k === 'bolt' || k === 'met') { if (!v3(m.p) || !near(m.p, 80)) return; V.p = tv.set(...m.p); } else if (k === 'blk') { if (!v3(m.a) || !v3(m.p)) return; V.a = tv3.set(...m.a); V.p = tv.set(...m.p); } else if (!['heal', 'ris', 'lnk', 'clk', 'sil', 'sh'].includes(k)) return;
     spells.event(b, m, V); } });
 
 // ---- settings
@@ -174,12 +174,6 @@ perf.onChange = q => { world.setQuality(q); map?.setQuality(q); post.setQuality(
 function size() { const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, TOUCH ? 1.75 : 2); renderer.setPixelRatio(1); renderer.setSize(Math.round(w * dpr), Math.round(h * dpr), false); post.setSize(Math.round(w * dpr), Math.round(h * dpr), perf.scale); camera.aspect = view.camera.aspect = w / h; camera.updateProjectionMatrix(); view.camera.updateProjectionMatrix(); }
 addEventListener('resize', size); size();
 
-// ---- walls raised by magic: the ground heaves, dust rolls off, grass is thrown aside
-function wallFx(kind, w, broke) {
-  const px = spells.particles, r = (a, b) => a + Math.random() * (b - a), n = kind ? (broke ? 60 : 24) : 46, c = Math.cos(w.yaw), s = Math.sin(w.yaw), pos = { x: w.x, y: w.y + 1, z: w.z }; audio.play(kind ? (broke ? 'fall_stone' : 'crack_stone') : 'wall_up', { gain: kind ? (broke ? audio.MIX.fall_stone : audio.MIX.crack_stone * .5) : audio.MIX.wall_up, pos, ref: 10 });
-  for (let i = 0; i < n; i++) { const a = r(-2.7, 2.7), h = kind ? r(.1, 2.6) : .1, x = w.x + c * a + s * r(-.4, .4), z = w.z - s * a + c * r(-.4, .4); if (i % 2) { const k = r(.05, .22); px.add(P.DIRT, x, w.y + h, z, r(-3, 3), r(1, kind ? 4 : 7), r(-3, 3), r(.6, 1.5), r(.03, broke ? .16 : .09), .5, 13, k * 1.1, k, k * .85); } else { const k = r(.3, .5); px.add(P.SMOKE, x, w.y + h * .8, z, r(-1.4, 1.4), r(.1, 1.3), r(-1.4, 1.4), r(1, 2.6), r(.5, 1.2), 1.8, -.04, k, k * .92, k * .8); } }
-  if (!kind) { world.impulse({ x: w.x, z: w.z, radius: 4.5, strength: 1.1 }); player.shake(Math.max(0, .3 - camera.position.distanceTo(pos) * .02)); }
-}
 // ---- the map talks back: cracks, splashes, dust
 if (map) {
   let heardN = 0, heardAt = 0; map.onSound = (n, x, y, z, k) => { if (time - heardAt > .1) { heardAt = time; heardN = 0; } if (++heardN > 5) return; audio.play(n, { gain: (audio.MIX[n] || .6) * (.35 + .65 * k), pos: { x, y, z }, ref: n === 'fall_stone' || n === 'tree_fall' ? 14 : n === 'bell' ? 18 : 7, vary: .1, wet: .2 }); };
@@ -207,9 +201,9 @@ function simulate(dt) {
   if ((netT += dt) > 1 / 30 && net.peers.size) { netT %= 1 / 30; for (const b of players.list) if (b.own) net.sendState(b === me ? 0 : +b.id.slice(b.owner.length + 1), b, flagsOf(b), b === me ? (voice.muted ? 0 : voice.level) : 0); }
   listenAmt += ((holding ? 1 : 0) - listenAmt) * (1 - Math.exp(-9 * dt));
   const sh = map ? shadeAt(me) : 1; if (view.tune) { view.tune.env = baseTune.env * (cycling ? world.envIntensity : 1) * (.55 + .45 * sh) * (1 - .35 * here.indoor); view.tune.sun = baseTune.sun * sh; }
-  for (let i = 0; i < 14; i++) { const s = SPELL_INFO[i], l = Math.max(0, readyAt[s.id] - time); left[i] = l; rest[i] = l / s.rest; } view.setRest(left, rest);
+  for (let i = 0; i < SPELL_INFO.length; i++) { const s = SPELL_INFO[i], l = Math.max(0, readyAt[s.id] - time); left[i] = l; rest[i] = l / s.rest; } view.setRest(left, rest);
   vs.time = time; vs.speed = player.speed; vs.bob = player.bob; vs.lookX = player.lookX; vs.lookY = player.lookY; vs.onGround = player.onGround || me.fly > 0; vs.landing = player.landing; vs.listening = hear ? 1 : 0; vs.mic = hear ? voice.level : 0; vs.frozen = me.frozen > 0 ? 1 : 0; vs.channel = me.channel; vs.muted = me.muted > 0 ? 1 : 0; vs.cloaked = me.cloaked > 0 ? 1 : 0;
-  view.update(dt, vs); walls.update(dt, time); spells.update(dt, time, hear, voice.level); world.update(dt, time, player.ghost ? camera.position : me.pos, me.vel, player.onGround && !player.ghost); map?.update(dt, time);
+  view.update(dt, vs); spells.update(dt, time, hear, voice.level); world.update(dt, time, player.ghost ? camera.position : me.pos, me.vel, player.onGround && !player.ghost); map?.update(dt, time);
   if (loops) { loops.listen.set(holding ? audio.MIX.listen * (.6 + voice.level * .6) : 0, holding ? .15 : .25); loops.listen.rate(1 + voice.level * .1); flyK += ((me.fly > 0 && !me.down ? 1 : 0) - flyK) * (1 - Math.exp(-5 * dt)); if (flyK > .02 && !loops.fly) loops.fly = audio.loop('flyloop', { gain: 0 }); loops.fly?.set(flyK * audio.MIX.flyloop * (.45 + .55 * Math.min(1, me.vel.length() / 10)), .1); if (me.down && !loops.soul) loops.soul = audio.loop('soul', { gain: 0 }); loops.soul?.set(me.down && !stage ? audio.MIX.soul : 0, .5); }
   if (me.fly > 0 && !me.down) { const g = solid.floor(me.pos.x, me.pos.z, me.pos.y), h = me.pos.y - g; if (h < 7 && Math.random() < dt * 22) world.impulse({ x: me.pos.x, z: me.pos.z, radius: 2 + h * .35, strength: .16 * (1 - h / 7) }); }
   camera.getWorldDirection(fwd); audio.listener(camera.position, fwd); player.endFrame(); if (sayT && time > sayT) message(''); if (menu.screen === 'prac') menu.level(voice.level);
@@ -255,7 +249,7 @@ async function firstDrawSlow(pairs, from, to) {
 }
 // Every mesh is really drawn once, even those that start empty: Windows builds the last piece of a shader only at its first draw, and that must not happen in a fight. A tiny off-screen picture is enough
 const warmRT = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 4 });
-window.__game = { G, me, combat, bodies, match, test, playtest, touch, net, players, avatars, menu, self, look, enter, world, map, solid, walls, view, post, player, spells, audio, voice, camera, renderer, perf, progress, simulate, draw, heard, readyAt, reset, set playing(v) { playing = v; }, hold(v) { playing = true; hold(v); playing = false; }, setPlaying, get time() { return time; } };
+window.__game = { G, me, combat, bodies, match, test, playtest, touch, net, players, avatars, menu, self, look, enter, world, map, solid, view, post, player, spells, audio, voice, camera, renderer, perf, progress, simulate, draw, heard, readyAt, reset, set playing(v) { playing = v; }, hold(v) { playing = true; hold(v); playing = false; }, setPlaying, get time() { return time; } };
 go.textContent = 'Loading 95%'; if (perf.soft) { $('softnote').hidden = false; document.documentElement.classList.add('slow'); }
 // First visit: every shader takes the driver a moment, so the menu only waits for the field and the wizards. The buildings follow right behind it
 const mapReady = (async () => { mapRoot.visible = false; const fx = [spells.particles.mesh, ...spells.meshes, ...G.crystals.meshes, mapRoot]; for (const m of fx) world.scene.remove(m); await warm([[world.scene, camera]]); for (const m of fx) world.scene.add(m); return async () => { await warmSlow([[mapRoot, camera]], .02, .3); mapRoot.visible = true; mark('land'); }; })(), showMap = await mapReady;

@@ -9,7 +9,7 @@ const { random, sin, cos, PI } = Math, R = (a, b) => a + random() * (b - a), cla
 // how much a hit hurts; near is 1 in the middle and 0 at the edge
 export const HARM = { fire: n => 12 + 30 * n, lightning: n => 14 + 36 * n, freeze: () => 14, meteor: n => 20 + 60 * n }, REACH = { fire: 5.5, lightning: 5, freeze: 2.1, meteor: 9.5 }, PUSH = { fire: 11, lightning: 7.5, freeze: 2.5, meteor: 17 }, MIGHT = { fire: 100, lightning: 85, freeze: 30, meteor: 520 };
 export function createSpells(G) {
-  const { world, view, camera, audio, player, players, solid, walls, net } = G, map = G.map, M = audio.MIX;
+  const { world, view, camera, audio, player, players, solid, net } = G, map = G.map, M = audio.MIX;
   const H = world.height, px = createParticles(7000, world.sunDir, world.sunColor), hx = createParticles(700, world.sunDir, new THREE.Color(2, 1.8, 1.6), true);
   world.scene.add(px.mesh); view.fxScene.add(hx.mesh);
   const palmB = createBolts(160); view.fxScene.add(palmB.mesh);
@@ -59,14 +59,13 @@ export function createSpells(G) {
   let ballN = 0; const lp = new THREE.Vector3(), lv = new THREE.Vector3(), hv = new THREE.Vector3();
   function handOf(b, out) { if (b === players.me && !b.seenFromOutside) { view.castPoint(camera, out); return out; } if (b.av && b.av.group.visible) b.av.palm(out); if (!b.av?.group.visible || !(out.distanceToSquared(b.pos) < 16)) { if (b.av?.group.visible) s.odd = { id: b.id, st: { ...b.st }, out: out.toArray(), yaw: b.yaw }; out.set(b.pos.x - sin(b.yaw) * .5, b.pos.y + 1.25, b.pos.z - cos(b.yaw) * .5); } return out; }
   function cast(b, kind, A = null) {
-    const S = SPELL[kind], self = b === players.me; A ||= aim(b, kind, kind === 'blink' ? 16 : kind === 'stonewall' ? 20 : 70); say(b, { k: 'cast', s: kind }); s.active++; if (b.cloaked > 0) b.shown = 1.3;
+    const S = SPELL[kind], self = b === players.me; A ||= aim(b, kind, kind === 'blink' ? 16 : 70); say(b, { k: 'cast', s: kind }); s.active++; if (b.cloaked > 0) b.shown = 1.3;
     if (self) { view.cast(kind, S.pose); audio.play('page', { gain: M.page, when: .25 }); player.kick(.1, .6); } else gesture(b, kind);
     hand(b, kind); const go = (t, f) => after(t, () => { if (!b.down && players.get(b.id) === b) f(); });
     if (kind === 'fire' || kind === 'freeze') go(.2, () => { palmFire = self ? 0 : palmFire; palmIce = self ? 0 : palmIce; handOf(b, lp); const ice = kind === 'freeze', sp = ice ? 25 : 33; if (A.t && (A.t.hp > 0)) { const q = A.t, d = Math.hypot(q.pos.x - lp.x, q.pos.z - lp.z), lead = Math.min(.45, d / sp) * .5; lv.set(q.pos.x + q.vel.x * lead - lp.x, q.pos.y + q.h * .55 - lp.y, q.pos.z + q.vel.z * lead - lp.z); if (!ice) lv.y += d * d / (sp * sp) * 1.7; } else lv.set(A.x - lp.x, A.y - lp.y, A.z - lp.z); if (self && lv.length() < 1.2) lv.set(A.lx, A.ly, A.lz); lv.normalize().multiplyScalar(sp); if (!ice && !A.t) lv.y += 1.1; const id = net.me.slice(0, 5) + (num(b) || 0) + '.' + (ballN++ % 1000); ball(lp, lv, id, b.id, kind); say(b, { k: 'ball', i: id, s: kind, p: arr(lp), v: arr(lv) }); if (self) { player.kick(.35, 3.2); player.shake(.22); } });
     else if (kind === 'lightning') { const at = new THREE.Vector3(); storm = 1; go(.14, () => { if (A.t && A.t.hp > 0) at.copy(A.t.pos); else { at.set(A.x, A.y, A.z); const q = b.pos, d = Math.hypot(at.x - q.x, at.z - q.z); if (d < 5) { at.x = q.x + A.lx * 5 / Math.max(.2, Math.hypot(A.lx, A.lz)); at.z = q.z + A.lz * 5 / Math.max(.2, Math.hypot(A.lx, A.lz)); at.y = solid.floor(at.x, at.z, q.y + 3); } } const up = solid.ray(at.x, at.y + 46, at.z, 0, -1, 0, 45); if (up >= 0) at.y = Math.max(at.y, at.y + 46 - up); strike(at, b.id); say(b, { k: 'bolt', p: arr(at) }); }); }
     else if (kind === 'meteor') go(.5, () => { const at = new THREE.Vector3(A.x, A.y, A.z); if (A.t && A.t.hp > 0) at.copy(A.t.pos); const q = b.pos, d = Math.hypot(at.x - q.x, at.z - q.z); if (d > 62) { at.x = q.x + (at.x - q.x) / d * 62; at.z = q.z + (at.z - q.z) / d * 62; at.y = solid.floor(at.x, at.z, at.y + 2); } meteor(at, b.id); say(b, { k: 'met', p: arr(at) }); });
     else if (kind === 'shield') go(.16, () => { b.shield = 60; b.shieldT = 7; W.ward(b); W.gust(b.pos, 3.4, 1.1); });
-    else if (kind === 'stonewall') go(.22, () => { const yaw = self ? player.yaw : b.yaw; const far = Math.hypot(A.x - b.pos.x, A.z - b.pos.z); let d = A.kind === 'sky' ? 4.5 : Math.max(2.6, Math.min(8, far - (A.kind === 'ground' ? 0 : 1))); if (A.kind === 'ground' && far > 9) d = 4.5; const x = b.pos.x - sin(yaw) * d, z = b.pos.z - cos(yaw) * d, y = solid.floor(x, z, b.pos.y + 1.5), id = net.me.slice(0, 5) + (num(b) || 0) + 'w' + (ballN++ % 1000); walls.raise(id, x, y, z, yaw, b.id, b.team); say(b, { k: 'wal', i: id, p: arr({ x, y, z }), a: r2(yaw) }); });
     else if (kind === 'blink') go(.1, () => blink(b, A));
     else if (kind === 'fly') go(.15, () => { b.fly = 6; if (self) { player.vel.y = Math.max(player.vel.y, 5.5); player.onGround = false; } else { b.vel.y = 5; b.onGround = false; } W.takeoff(b); });
     else if (kind === 'heal') go(.2, () => { const t = A.t && !A.t.down ? A.t : b; W.heal(b, t); say(b, { k: 'heal', t: t.id }); after(.35, () => G.combat.apply(t, 'heal', b.id)); });
@@ -86,7 +85,7 @@ export function createSpells(G) {
   // ---- messages from the wizards other people run. Already checked for sane numbers and distance in main.js
   function event(b, m, v) {
     const k = m.k, t = m.t && players.get(m.t);
-    if (k === 'cast') { gesture(b, m.s); hand(b, m.s); } else if (k === 'ball') ball(v.p, v.v, m.i, b.id, m.s === 'freeze' ? 'freeze' : 'fire'); else if (k === 'bolt') strike(v.p, b.id); else if (k === 'met') meteor(v.p.clone(), b.id); else if (k === 'wal') walls.raise(m.i, v.p.x, v.p.y, v.p.z, +m.a || 0, b.id, b.team);
+    if (k === 'cast') { gesture(b, m.s); hand(b, m.s); } else if (k === 'ball') ball(v.p, v.v, m.i, b.id, m.s === 'freeze' ? 'freeze' : 'fire'); else if (k === 'bolt') strike(v.p, b.id); else if (k === 'met') meteor(v.p.clone(), b.id);
     else if (k === 'blk') { W.blink(v.a, v.p); if (b.buf) b.buf.length = 0; b.pos.copy(v.p); } else if (k === 'heal' && t) { W.heal(b, t); after(.35, () => G.combat.apply(t, 'heal', b.id)); } else if (k === 'ris' && t) W.arise(b, t); else if (k === 'lnk' && t) { b.link = { id: t.id, t: 10 }; G.combat.apply(t, 'link', b.id, { to: b.id }); W.link(b, t, 10); }
     else if (k === 'clk' && t) { G.combat.apply(t, 'cloak', b.id); W.cloak(t); } else if (k === 'sil') { const q = t || G.horde?.get(m.t); W.silence(b, q); if (t) G.combat.apply(t, 'silence', b.id); else if (q && net.isHost()) G.horde.stun(q, 5, b.id); } else if (k === 'sh') shieldHit(b, +m.x || b.pos.x, +m.z || b.pos.z, !!m.d);
   }
@@ -113,7 +112,7 @@ export function createSpells(G) {
   function cling(o, kind) { if (o === players.me) return; const hh = o.h || 1.7, rr = o.r || .3; for (let i = 0; i < 16; i++) after(i * .055, () => { if (o.down || o.gone) return; const p = o.pos, k = 1 - i / 16; for (let j = 0; j < 3; j++) { const a = R(0, 6.283), q = R(.5, 1.05) * rr, y = p.y + R(.2, .88) * hh, x = p.x + cos(a) * q, z = p.z + sin(a) * q; if (kind === 'fire' || kind === 'meteor') { px.add(P.FLAME, x, y, z, R(-.2, .2), R(.5, 1.4), R(-.2, .2), R(.18, .4), R(.07, .17) * (.5 + k * .6), 1, -2, .85, .76, .68); if (j === 0) px.add(P.EMBER, x, y, z, R(-.8, .8), R(.6, 2), R(-.8, .8), R(.5, 1.3), R(.005, .01), 1, -.3, 9, 3.3, .6); } else if (kind === 'freeze') { px.add(P.EMBER, x, y, z, R(-.4, .4), R(-.3, .3), R(-.4, .4), R(.4, 1.1), R(.004, .009), 1, .4, 3, 5, 8); if (j === 0) px.add(P.SMOKE, x, y, z, 0, -.2, 0, R(.5, 1), R(.15, .3), 1, .1, 1.3, 1.5, 1.7); } else if (kind === 'lightning') px.add(P.SPARK, x, y, z, R(-2.4, 2.4), R(-1, 2.6), R(-2.4, 2.4), R(.08, .26), R(.003, .006), 2, 6, 6, 8, 14); } if (kind === 'lightning' && i % 3 === 0) px.add(P.GLOW, p.x, p.y + R(.35, .75) * hh, p.z, 0, 0, 0, .05, R(.35, .6) * k, 0, 0, .8, 1.1, 2.2); }); }
   function shieldHit(b, x, z, broke) { W.wardHit(b, x, z, broke); audio.play(broke ? 'shield_break' : 'shield_hit', { gain: broke ? M.shield_break : M.shield_hit, pos: b.pos, ref: 6 }); }
 
-  // ---- everything in reach of an explosion: wizards run here, monsters, buildings, raised walls. Solid things in between protect you.
+  // ---- everything in reach of an explosion: wizards run here, monsters, buildings. Solid things in between protect you.
   const q0 = { x: 0, y: 0, z: 0 };
   function blast(kind, x, y, z, by, scale = 1) {
     const rad = REACH[kind] * scale, a = by && players.get(by), own = a ? a.own : false; q0.x = x; q0.y = y + .15; q0.z = z;
@@ -124,8 +123,8 @@ export function createSpells(G) {
     map?.spell(kind === 'meteor' ? 'fire' : kind, x, y, z, rad * .8);
   }
   // damage to things that stand still is worked out by whoever cast the spell and sent to everybody, so every ruin looks the same
-  function wreck(kind, x, y, z, rad, power) { const d = []; map?.hit({ x, y, z, radius: rad * .9, power, kind }, (id, n) => { if (n >= 1 && d.length < 160) d.push(id, Math.round(n)); }); const w = []; walls.blast(x, y, z, rad * .8, power * (kind === 'meteor' ? .6 : 1), (id, n) => w.push(id, Math.round(n))); if (!d.length && !w.length) return; const m = { k: 'dmg', s: kind, p: [r2(x), r2(y), r2(z)], d, w }; broken(m); net.send(m); }
-  function broken(m) { for (let i = 0; i + 1 < m.d.length; i += 2) map?.damage(m.d[i], m.d[i + 1], m.s, m.p[0], m.p[1], m.p[2]); for (let i = 0; i + 1 < m.w.length; i += 2) walls.hurt(m.w[i], m.w[i + 1]); }
+  function wreck(kind, x, y, z, rad, power) { const d = []; map?.hit({ x, y, z, radius: rad * .9, power, kind }, (id, n) => { if (n >= 1 && d.length < 160) d.push(id, Math.round(n)); }); if (!d.length) return; const m = { k: 'dmg', s: kind, p: [r2(x), r2(y), r2(z)], d }; broken(m); net.send(m); }
+  function broken(m) { for (let i = 0; i + 1 < m.d.length; i += 2) map?.damage(m.d[i], m.d[i + 1], m.s, m.p[0], m.p[1], m.p[2]); }
   s.broken = broken; s.wreck = wreck;
   function explode(p, by = null, big = 1) {
     const gy = solid.floor(p.x, p.z, p.y + .5), y = Math.max(p.y, gy + .25), air = y - gy > 2.2, soil = Math.abs(gy - H(p.x, p.z)) < .6 && solid.water(p.x, p.z) < gy; if (big === 1) audio.play('boom', { gain: M.boom, pos: { x: p.x, y, z: p.z }, ref: 15, vary: .07, wet: .6 });
@@ -220,6 +219,6 @@ export function createSpells(G) {
   }
   function touch(b, p, r, h) { // did the flying thing pass through a standing body since the last frame
     const ax = b.prev.x - p.x, az = b.prev.z - p.z, bx = b.pos.x - b.prev.x, bz = b.pos.z - b.prev.z, l = bx * bx + bz * bz, t = l > 1e-8 ? clamp(-(ax * bx + az * bz) / l, 0, 1) : 0, y = b.prev.y + (b.pos.y - b.prev.y) * t; if (Math.hypot(ax + bx * t, az + bz * t) > r || y < p.y - .15 || y > p.y + h + .25) return false; b.pos.lerpVectors(b.prev, b.pos, t); return true; }
-  s.clear = () => { for (const b of balls) if (b.on) { b.on = false; b.mesh.visible = false; b.snd?.stop(.05); } for (const k of rocks) { k.on = false; k.mesh.visible = false; } while (fires.length) end(fires.pop()); later.length = 0; walls.clear(); W.clear(); };
+  s.clear = () => { for (const b of balls) if (b.on) { b.on = false; b.mesh.visible = false; b.snd?.stop(.05); } for (const k of rocks) { k.on = false; k.mesh.visible = false; } while (fires.length) end(fires.pop()); later.length = 0; W.clear(); };
   let palmFl = 1; return s;
 }

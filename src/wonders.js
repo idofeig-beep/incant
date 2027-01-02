@@ -7,7 +7,7 @@ const { random, sin, cos } = Math, R = (a, b) => a + random() * (b - a);
 const ADD = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
 export function createWonders(G) {
   const { world, audio, players, solid, px, lit, after, leaves } = G, M = audio.MIX, H = world.height, scene = world.scene, N = getNoise(), meshes = [], keep = m => { m.frustumCulled = false; m.visible = false; scene.add(m); meshes.push(m); return m; };
-  const HUE = { freeze: [.3, .8, 1.6], fire: [1.6, .6, .15], lightning: [.7, .9, 1.7], meteor: [1.7, .7, .2], shield: [.35, .8, 1.7], stonewall: [1, .8, .5], blink: [.9, .5, 1.6], fly: [.8, 1.2, 1.4], heal: [.55, 1.5, .4], arise: [1.6, 1.3, .6], link: [1.5, 1, .35], copy: [.6, 1, 1.7], cloak: [.5, .8, 1], silence: [.9, .35, 1.2] };
+  const HUE = { freeze: [.3, .8, 1.6], fire: [1.6, .6, .15], lightning: [.7, .9, 1.7], meteor: [1.7, .7, .2], shield: [.35, .8, 1.7], blink: [.9, .5, 1.6], fly: [.8, 1.2, 1.4], heal: [.55, 1.5, .4], arise: [1.6, 1.3, .6], link: [1.5, 1, .35], copy: [.6, 1, 1.7], cloak: [.5, .8, 1], silence: [.9, .35, 1.2] };
   const W = { HUE, meshes, ward, wardHit, gust, takeoff, heal, arise, link, cloak, silence, blink, omen, update, clear, souls: true };
 
   // ---- shield: a thin soap-and-glass bubble with a slow honeycomb; ripples run from where it was struck

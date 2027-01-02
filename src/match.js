@@ -86,10 +86,9 @@ export function createMatch(G) {
 
   // ---- a phase begins, on every computer
   function entered(p) {
-    if (p === 'count') { unstage(); map?.reset(); walls(); spells.clear(); s.stats = fresh(); deaths = 0; s.flag = FLAG; flagLook(); for (const b of players.list) if (b.own && !b.copy) { b.deaths = 0; b.wait = 0; combat.reset(b); startPlace(b); net.send({ k: 'rise', o: b === me ? undefined : +b.id.slice(b.owner.length + 1), p: [b.pos.x, b.pos.y, b.pos.z], s: 'start' }); } ending = 0; if (C()) { if (s.mode === 'soul') C().reset(s.goal); C().show(s.mode === 'soul'); } player.ghost = false; player.enabled = G.playing(); G.readyAll?.(); message(s.mode === 'soul' ? 'Guard your crystal. Break theirs' : 'Protect the ward in the ring of stones', 6); }
+    if (p === 'count') { unstage(); map?.reset(); spells.clear(); s.stats = fresh(); deaths = 0; s.flag = FLAG; flagLook(); for (const b of players.list) if (b.own && !b.copy) { b.deaths = 0; b.wait = 0; combat.reset(b); startPlace(b); net.send({ k: 'rise', o: b === me ? undefined : +b.id.slice(b.owner.length + 1), p: [b.pos.x, b.pos.y, b.pos.z], s: 'start' }); } ending = 0; if (C()) { if (s.mode === 'soul') C().reset(s.goal); C().show(s.mode === 'soul'); } player.ghost = false; player.enabled = G.playing(); G.readyAll?.(); message(s.mode === 'soul' ? 'Guard your crystal. Break theirs' : 'Protect the ward in the ring of stones', 6); }
     if (p === 'play') { audio.play('horn', { gain: M.horn * .8, rate: 1.15 }); if (s.mode === 'soul') message('Begin', 1.6); } if (p === 'end') ended(); if (p !== 'end' && s.staged) unstage(); show();
   }
-  const walls = () => G.walls?.clear();
   function feed(t) { const d = document.createElement('div'); d.textContent = t; hud.feed.prepend(d); feedT.unshift({ d, t: 5 }); while (feedT.length > 4) feedT.pop().d.remove(); }
   s.feed = feed;
   function show() { const on = s.mode !== 'free'; hud.top.hidden = !on; hud.top.dataset.m = s.mode; hud.flag.hidden = s.mode !== 'waves'; hud.a.hidden = hud.b.hidden = s.mode !== 'soul'; }

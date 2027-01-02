@@ -12,7 +12,7 @@ self.onmessage = async ({ data: m }) => {
       loadData({ module: mod, data: bin, metadata: meta });
       const c = createOnlineRecognizerConfig(OnlineRecognizerTypes.Transducer); c.modelConfig.debug = 0; c.enableEndpoint = 0;
       // the words to expect: when a sound could be two things, the one that belongs to a spell wins
-      c.decodingMethod = 'modified_beam_search'; c.maxActivePaths = 4; c.hotwordsScore = 1.5; c.hotwordsBuf = 'F AY1 ER0 B AO2 L|F AY1 R B AO2 L|L AY1 T N IH0 NG|M IY1 T IY0 ER0|SH IY1 L D|S T OW1 N W AO2 L|B L IH1 NG K|F L AY1|HH IY1 L|ER0 AY1 Z|AH0 R AY1 Z|L IH1 NG K|S AY1 L AH0 N S|K AA1 P IY0|K L OW1 K|F R IY1 Z'.split('|').join('\n'); c.hotwordsBufSize = c.hotwordsBuf.length;
+      c.decodingMethod = 'modified_beam_search'; c.maxActivePaths = 4; c.hotwordsScore = 1.5; c.hotwordsBuf = 'F AY1 ER0 B AO2 L|F AY1 R B AO2 L|L AY1 T N IH0 NG|M IY1 T IY0 ER0|SH IY1 L D|B L IH1 NG K|F L AY1|HH IY1 L|ER0 AY1 Z|AH0 R AY1 Z|CH EY1 N|S AY1 L AH0 N S|K AA1 P IY0|K L OW1 K|K L AO1 K|K L OW1 AH0 K|IH2 N V IH1 Z AH0 B AH0 L|F R IY1 Z'.split('|').join('\n'); c.hotwordsBufSize = c.hotwordsBuf.length;
       ear = createEar({ recognizer: createOnlineRecognizer(mod, c), spells: m.spells, rate, emit: o => postMessage(o) }); ear.learn(ways); ear.warm(); ear.mode = mode; ear.bar = bar; if (open) ear.start(open); postMessage({ type: 'ready' });
     } else if (m.type === 'rate') { rate = m.rate; if (ear) ear.rate = rate; }
     else if (m.type === 'learn') { ways = m.ways; ear?.learn(ways); } else if (m.type === 'mode') { mode = m.mode; bar = m.bar; if (ear) { ear.mode = mode; ear.bar = bar; } }
