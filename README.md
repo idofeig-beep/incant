@@ -4,7 +4,7 @@ A first-person wizard game for the browser. You cast spells by saying them.
 
 Play: https://idofeig-beep.github.io/incant/
 
-- Hold left click and say a spell: Fireball, Lightning, Freeze, Meteor, Shield, Stonewall, Blink, Fly, Heal, Arise, Link, Copy, Cloak or Silence. Spells only work by voice. Turn the pages of the book with the mouse wheel, or with 2 (on) and 1 (back). In Settings the game can also listen all the time.
+- Hold left click and say a spell: Fireball, Lightning, Freeze, Meteor, Shield, Silence, Blink, Fly, Heal, Arise, Chain, Copy or Cloak (“Invisible” works too). Spells only work by voice. Turn the pages of the book with the mouse wheel, or with 2 (on) and 1 (back). In Settings the game can also listen all the time.
 - The listener runs on your own computer and ignores the speakers and other people's voices.
 - Look at somebody, or close to them, and the spell locks on when it leaves your hand. They can still step aside.
 - Every spell rests for a while after you cast it. Your book counts down: the ring around the spell fills, and the small signs at the foot of the pages show all fourteen.
